@@ -45,12 +45,13 @@ type ResendResult struct {
 
 // authService adalah implementasi konkret dari AuthService.
 type authService struct {
-	userRepo        model.UserRepository
-	otpRepo         model.OTPRepository
-	loginAttemptRepo model.LoginAttemptRepository
-	jwtHelper       *helper.JWTHelper
-	emailService    *email.EmailService
-	validate        *validator.Validate
+	userRepo             model.UserRepository
+	otpRepo              model.OTPRepository
+	loginAttemptRepo     model.LoginAttemptRepository
+	tokenBlacklistRepo   model.TokenBlacklistRepository
+	jwtHelper            *helper.JWTHelper
+	emailService         *email.EmailService
+	validate             *validator.Validate
 }
 
 // NewAuthService membuat instance authService baru (dependency injection).
@@ -58,16 +59,18 @@ func NewAuthService(
 	userRepo model.UserRepository,
 	otpRepo model.OTPRepository,
 	loginAttemptRepo model.LoginAttemptRepository,
+	tokenBlacklistRepo model.TokenBlacklistRepository,
 	jwtHelper *helper.JWTHelper,
 	emailService *email.EmailService,
 ) AuthService {
 	return &authService{
-		userRepo:         userRepo,
-		otpRepo:          otpRepo,
-		loginAttemptRepo: loginAttemptRepo,
-		jwtHelper:        jwtHelper,
-		emailService:     emailService,
-		validate:         validator.New(),
+		userRepo:           userRepo,
+		otpRepo:            otpRepo,
+		loginAttemptRepo:   loginAttemptRepo,
+		tokenBlacklistRepo: tokenBlacklistRepo,
+		jwtHelper:          jwtHelper,
+		emailService:       emailService,
+		validate:           validator.New(),
 	}
 }
 
@@ -419,6 +422,26 @@ func (uc *authService) ChangePassword(userID uint64, req *model.ChangePasswordRe
 	if err := uc.userRepo.UpdatePassword(userID, string(newHash)); err != nil {
 		return errors.New("gagal memperbarui password, coba lagi")
 	}
+
+	return nil
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Logout — invalidasi token dengan menambahkannya ke blacklist
+// ─────────────────────────────────────────────────────────────────────────────
+func (uc *authService) Logout(tokenString string) error {
+	claims, err := uc.jwtHelper.VerifyToken(tokenString)
+	if err != nil {
+		return errors.New("token tidak valid")
+	}
+
+	expiredAt := claims.ExpiresAt.Time
+	if err := uc.tokenBlacklistRepo.Add(tokenString, expiredAt); err != nil {
+		return errors.New("gagal melakukan logout, coba lagi")
+	}
+
+	// Bersihkan token expired secara oportunistik
+	_ = uc.tokenBlacklistRepo.DeleteExpired()
 
 	return nil
 }
