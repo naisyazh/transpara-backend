@@ -46,4 +46,12 @@ func SetupRoutes(app *fiber.App, authHandler *AuthRoute, jwtHelper *helper.JWTHe
 			},
 		})
 	})
+
+	// ── Endpoint Profil (dilindungi JWT) ──────────────────────────
+	// GET  /api/v1/auth/profile       — ambil profil lengkap dari DB
+	// PUT  /api/v1/auth/profile       — perbarui nama dan telepon
+	// PUT  /api/v1/auth/change-password — ganti password
+	auth.Get("/profile", middleware.RequireAuth(jwtHelper), authHandler.GetProfile)
+	auth.Put("/profile", middleware.RequireAuth(jwtHelper), authHandler.UpdateProfile)
+	auth.Put("/change-password", middleware.RequireAuth(jwtHelper), authHandler.ChangePassword)
 }
