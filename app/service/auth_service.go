@@ -297,6 +297,12 @@ func (uc *authService) Login(req *model.LoginRequest) (*model.LoginResponse, err
 		return nil, errors.New("gagal membuat token, coba lagi")
 	}
 
+	// Kirim notifikasi email login (non-blocking, tidak ganggu response)
+	go func() {
+		loginTime := time.Now().Format("02 January 2006, 15:04:05 WIB")
+		_ = uc.emailService.SendLoginNotification(user.Email, user.Name, loginTime)
+	}()
+
 	return &model.LoginResponse{
 		AccessToken: token,
 		TokenType:   "Bearer",
