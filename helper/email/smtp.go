@@ -228,3 +228,79 @@ func buildWelcomeEmailBody(name, appName string) (string, error) {
 	})
 	return buf.String(), err
 }
+
+// SendLoginNotification mengirim notifikasi email saat user berhasil login.
+func (s *EmailService) SendLoginNotification(toEmail, toName, loginTime string) error {
+	if s.cfg.SMTPUsername == "" || s.cfg.SMTPPassword == "" {
+		return errors.New("konfigurasi SMTP belum lengkap")
+	}
+
+	body, err := buildLoginNotificationBody(toName, loginTime, s.cfg.AppName)
+	if err != nil {
+		return fmt.Errorf("gagal membuat template email: %w", err)
+	}
+
+	from := fmt.Sprintf("%s <%s>", s.cfg.SMTPSenderName, s.cfg.SMTPUsername)
+	subject := fmt.Sprintf("Notifikasi Login - %s", s.cfg.AppName)
+	message := buildEmailMessage(from, toEmail, subject, body)
+
+	auth := smtp.PlainAuth("", s.cfg.SMTPUsername, s.cfg.SMTPPassword, s.cfg.SMTPHost)
+	addr := fmt.Sprintf("%s:%d", s.cfg.SMTPHost, s.cfg.SMTPPort)
+
+	if err := smtp.SendMail(addr, auth, s.cfg.SMTPUsername, []string{toEmail}, []byte(message)); err != nil {
+		log.Printf("[SMTP] gagal mengirim notifikasi login ke %s: %v", toEmail, err)
+		return fmt.Errorf("gagal mengirim email: %w", err)
+	}
+
+	return nil
+}
+
+// buildLoginNotificationBody membuat body email HTML untuk notifikasi login.
+func buildLoginNotificationBody(name, loginTime, appName string) (string, error) {
+	const tmpl = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    body { font-family: Arial, sans-serif; background: #f4f4f4; margin: 0; padding: 20px; }
+    .container { max-width: 480px; margin: 0 auto; background: #ffffff; border-radius: 8px; padding: 32px; }
+    .header { text-align: center; margin-bottom: 24px; }
+    .header h2 { color: #2563eb; margin: 0; }
+    .info-box { background: #eff6ff; border-left: 4px solid #2563eb; padding: 16px; margin: 20px 0; border-radius: 4px; }
+    .info { color: #374151; font-size: 15px; line-height: 1.8; }
+    .warning { color: #dc2626; font-size: 13px; margin-top: 16px; }
+    .footer { text-align: center; color: #9ca3af; font-size: 12px; margin-top: 24px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h2>{{ .AppName }}</h2>
+      <p style="color:#6b7280; margin:4px 0 0;">Notifikasi Keamanan Akun</p>
+    </div>
+    <p class="info">Halo <strong>{{ .Name }}</strong>,</p>
+    <p class="info">Kami mendeteksi login baru ke akun Anda:</p>
+    <div class="info-box">
+      <p style="margin:0; color:#1e40af;"><strong>🕐 Waktu:</strong> {{ .LoginTime }}</p>
+    </div>
+    <p class="warning">⚠️ Jika Anda tidak melakukan login ini, segera ganti password Anda melalui menu <em>Ganti Password</em>.</p>
+    <div class="footer">
+      <p>Email ini dikirim otomatis oleh sistem {{ .AppName }}.</p>
+    </div>
+  </div>
+</body>
+</html>`
+
+	t, err := template.New("loginNotif").Parse(tmpl)
+	if err != nil {
+		return "", err
+	}
+
+	var buf bytes.Buffer
+	err = t.Execute(&buf, map[string]string{
+		"Name":      name,
+		"LoginTime": loginTime,
+		"AppName":   appName,
+	})
+	return buf.String(), err
+}
