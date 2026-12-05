@@ -114,3 +114,95 @@ func (d *AuthRoute) Login(c *fiber.Ctx) error {
 		"data":    result,
 	})
 }
+
+// GetProfile — GET /api/v1/auth/profile
+// Mengambil data profil lengkap user dari database (bukan dari token)
+func (d *AuthRoute) GetProfile(c *fiber.Ctx) error {
+	userID, ok := getAuthUserID(c)
+	if !ok {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+			"success": false,
+			"message": "Token tidak valid atau sesi habis",
+		})
+	}
+
+	profile, err := d.authService.GetProfile(userID)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+			"success": false,
+			"message": err.Error(),
+		})
+	}
+
+	return c.Status(fiber.StatusOK).JSON(fiber.Map{
+		"success": true,
+		"message": "Profil berhasil diambil",
+		"data":    profile,
+	})
+}
+
+// UpdateProfile — PUT /api/v1/auth/profile
+// Memperbarui nama dan nomor telepon user
+func (d *AuthRoute) UpdateProfile(c *fiber.Ctx) error {
+	userID, ok := getAuthUserID(c)
+	if !ok {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+			"success": false,
+			"message": "Token tidak valid atau sesi habis",
+		})
+	}
+
+	var req model.UpdateProfileRequest
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": "Format request tidak valid, pastikan body berupa JSON",
+		})
+	}
+
+	profile, err := d.authService.UpdateProfile(userID, &req)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": err.Error(),
+		})
+	}
+
+	return c.Status(fiber.StatusOK).JSON(fiber.Map{
+		"success": true,
+		"message": "Profil berhasil diperbarui",
+		"data":    profile,
+	})
+}
+
+// ChangePassword — PUT /api/v1/auth/change-password
+// Mengganti password dengan verifikasi password lama terlebih dahulu
+func (d *AuthRoute) ChangePassword(c *fiber.Ctx) error {
+	userID, ok := getAuthUserID(c)
+	if !ok {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+			"success": false,
+			"message": "Token tidak valid atau sesi habis",
+		})
+	}
+
+	var req model.ChangePasswordRequest
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": "Format request tidak valid, pastikan body berupa JSON",
+		})
+	}
+
+	if err := d.authService.ChangePassword(userID, &req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": err.Error(),
+		})
+	}
+
+	return c.Status(fiber.StatusOK).JSON(fiber.Map{
+		"success": true,
+		"message": "Password berhasil diperbarui",
+	})
+}
