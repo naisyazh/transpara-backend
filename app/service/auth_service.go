@@ -189,6 +189,11 @@ func (uc *authService) VerifyOTP(req *model.VerifyOTPRequest) (*model.UserRespon
 		return nil, errors.New("verifikasi berhasil namun gagal mengambil data user")
 	}
 
+	// Kirim email selamat datang setelah verifikasi berhasil (non-blocking)
+	go func() {
+		_ = uc.emailService.SendWelcome(updatedUser.Email, updatedUser.Name)
+	}()
+
 	return updatedUser.ToResponse(), nil
 }
 
