@@ -27,6 +27,8 @@ type AuthService interface {
 	UpdateProfile(userID uint64, req *model.UpdateProfileRequest) (*model.UserResponse, error)
 	// ChangePassword mengganti password dengan verifikasi password lama
 	ChangePassword(userID uint64, req *model.ChangePasswordRequest) error
+	// Logout menginvalidasi token dengan blacklist
+	Logout(tokenString string) error
 }
 
 // RegisterResult adalah hasil dari Register.
@@ -43,26 +45,29 @@ type ResendResult struct {
 
 // authService adalah implementasi konkret dari AuthService.
 type authService struct {
-	userRepo     model.UserRepository
-	otpRepo      model.OTPRepository
-	jwtHelper    *helper.JWTHelper
-	emailService *email.EmailService
-	validate     *validator.Validate
+	userRepo        model.UserRepository
+	otpRepo         model.OTPRepository
+	loginAttemptRepo model.LoginAttemptRepository
+	jwtHelper       *helper.JWTHelper
+	emailService    *email.EmailService
+	validate        *validator.Validate
 }
 
 // NewAuthService membuat instance authService baru (dependency injection).
 func NewAuthService(
 	userRepo model.UserRepository,
 	otpRepo model.OTPRepository,
+	loginAttemptRepo model.LoginAttemptRepository,
 	jwtHelper *helper.JWTHelper,
 	emailService *email.EmailService,
 ) AuthService {
 	return &authService{
-		userRepo:     userRepo,
-		otpRepo:      otpRepo,
-		jwtHelper:    jwtHelper,
-		emailService: emailService,
-		validate:     validator.New(),
+		userRepo:         userRepo,
+		otpRepo:          otpRepo,
+		loginAttemptRepo: loginAttemptRepo,
+		jwtHelper:        jwtHelper,
+		emailService:     emailService,
+		validate:         validator.New(),
 	}
 }
 
@@ -245,8 +250,16 @@ func (uc *authService) Login(req *model.LoginRequest) (*model.LoginResponse, err
 
 	req.Email = strings.TrimSpace(strings.ToLower(req.Email))
 
+	// Cek apakah email sedang diblokir karena terlalu banyak percobaan gagal
+	attempt, err := uc.loginAttemptRepo.FindByEmail(req.Email)
+	if err == nil && attempt.BlockedUntil != nil && time.Now().Before(*attempt.BlockedUntil) {
+		remaining := time.Until(*attempt.BlockedUntil).Round(time.Second)
+		return nil, fmt.Errorf("akun diblokir sementara karena terlalu banyak percobaan gagal, coba lagi dalam %s", remaining)
+	}
+
 	user, err := uc.userRepo.FindByEmail(req.Email)
 	if err != nil {
+		_ = uc.loginAttemptRepo.IncrementAttempt(req.Email)
 		return nil, errors.New("email atau password salah")
 	}
 
@@ -255,8 +268,21 @@ func (uc *authService) Login(req *model.LoginRequest) (*model.LoginResponse, err
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
+		_ = uc.loginAttemptRepo.IncrementAttempt(req.Email)
+
+		// Blokir jika sudah mencapai batas maksimal
+		newAttempt, _ := uc.loginAttemptRepo.FindByEmail(req.Email)
+		if newAttempt != nil && newAttempt.Attempts >= model.LoginMaxAttempt {
+			blockedUntil := time.Now().Add(model.LoginBlockDuration)
+			_ = uc.loginAttemptRepo.BlockEmail(req.Email, blockedUntil)
+			return nil, fmt.Errorf("terlalu banyak percobaan gagal, akun diblokir selama %s", model.LoginBlockDuration)
+		}
+
 		return nil, errors.New("email atau password salah")
 	}
+
+	// Login berhasil — reset counter percobaan
+	_ = uc.loginAttemptRepo.ResetAttempt(req.Email)
 
 	token, err := uc.jwtHelper.GenerateToken(user.ID, user.Name, user.Email)
 	if err != nil {
