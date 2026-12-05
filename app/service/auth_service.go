@@ -21,6 +21,12 @@ type AuthService interface {
 	VerifyOTP(req *model.VerifyOTPRequest) (*model.UserResponse, error)
 	ResendOTP(req *model.ResendOTPRequest) (*ResendResult, error)
 	Login(req *model.LoginRequest) (*model.LoginResponse, error)
+	// GetProfile mengambil data profil user berdasarkan ID dari token
+	GetProfile(userID uint64) (*model.UserResponse, error)
+	// UpdateProfile memperbarui nama dan nomor telepon user
+	UpdateProfile(userID uint64, req *model.UpdateProfileRequest) (*model.UserResponse, error)
+	// ChangePassword mengganti password dengan verifikasi password lama
+	ChangePassword(userID uint64, req *model.ChangePasswordRequest) error
 }
 
 // RegisterResult adalah hasil dari Register.
@@ -316,4 +322,77 @@ func buildValidationMessage(fe validator.FieldError) string {
 	default:
 		return "Field " + field + " tidak valid"
 	}
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GetProfile — ambil data profil user berdasarkan ID
+// ─────────────────────────────────────────────────────────────────────────────
+func (uc *authService) GetProfile(userID uint64) (*model.UserResponse, error) {
+	user, err := uc.userRepo.FindByID(userID)
+	if err != nil {
+		return nil, errors.New("user tidak ditemukan")
+	}
+	return user.ToResponse(), nil
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// UpdateProfile — perbarui nama dan nomor telepon user
+// ─────────────────────────────────────────────────────────────────────────────
+func (uc *authService) UpdateProfile(userID uint64, req *model.UpdateProfileRequest) (*model.UserResponse, error) {
+	if err := uc.validate.Struct(req); err != nil {
+		var ve validator.ValidationErrors
+		if errors.As(err, &ve) {
+			return nil, errors.New(buildValidationMessage(ve[0]))
+		}
+		return nil, errors.New("input tidak valid")
+	}
+
+	req.Name = strings.TrimSpace(req.Name)
+	req.Phone = strings.TrimSpace(req.Phone)
+
+	if err := uc.userRepo.UpdateProfile(userID, req.Name, req.Phone); err != nil {
+		return nil, errors.New("gagal memperbarui profil, coba lagi")
+	}
+
+	user, err := uc.userRepo.FindByID(userID)
+	if err != nil {
+		return nil, errors.New("profil diperbarui namun gagal mengambil data terbaru")
+	}
+
+	return user.ToResponse(), nil
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ChangePassword — ganti password dengan verifikasi password lama
+// ─────────────────────────────────────────────────────────────────────────────
+func (uc *authService) ChangePassword(userID uint64, req *model.ChangePasswordRequest) error {
+	if err := uc.validate.Struct(req); err != nil {
+		var ve validator.ValidationErrors
+		if errors.As(err, &ve) {
+			return errors.New(buildValidationMessage(ve[0]))
+		}
+		return errors.New("input tidak valid")
+	}
+
+	user, err := uc.userRepo.FindByID(userID)
+	if err != nil {
+		return errors.New("user tidak ditemukan")
+	}
+
+	// Verifikasi password lama
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.OldPassword)); err != nil {
+		return errors.New("password lama tidak sesuai")
+	}
+
+	// Hash password baru
+	newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return errors.New("gagal memproses password baru, coba lagi")
+	}
+
+	if err := uc.userRepo.UpdatePassword(userID, string(newHash)); err != nil {
+		return errors.New("gagal memperbarui password, coba lagi")
+	}
+
+	return nil
 }
