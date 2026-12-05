@@ -206,3 +206,29 @@ func (d *AuthRoute) ChangePassword(c *fiber.Ctx) error {
 		"message": "Password berhasil diperbarui",
 	})
 }
+
+// Logout — POST /api/v1/auth/logout
+// Menginvalidasi token JWT yang sedang dipakai agar tidak bisa digunakan lagi
+func (d *AuthRoute) Logout(c *fiber.Ctx) error {
+	// Ambil token dari header Authorization
+	authHeader := c.Get("Authorization")
+	if len(authHeader) < 8 || authHeader[:7] != "Bearer " {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": "Token tidak ditemukan di header Authorization",
+		})
+	}
+	token := authHeader[7:]
+
+	if err := d.authService.Logout(token); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": err.Error(),
+		})
+	}
+
+	return c.Status(fiber.StatusOK).JSON(fiber.Map{
+		"success": true,
+		"message": "Logout berhasil, token telah dinonaktifkan",
+	})
+}
