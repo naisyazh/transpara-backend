@@ -54,4 +54,8 @@ func SetupRoutes(app *fiber.App, authHandler *AuthRoute, jwtHelper *helper.JWTHe
 	auth.Get("/profile", middleware.RequireAuth(jwtHelper), authHandler.GetProfile)
 	auth.Put("/profile", middleware.RequireAuth(jwtHelper), authHandler.UpdateProfile)
 	auth.Put("/change-password", middleware.RequireAuth(jwtHelper), authHandler.ChangePassword)
+
+	// ── Logout (dilindungi JWT) ───────────────────────────────────
+	// POST /api/v1/auth/logout — invalidasi token JWT aktif
+	auth.Post("/logout", middleware.RequireAuth(jwtHelper), authHandler.Logout)
 }

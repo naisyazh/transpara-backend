@@ -31,7 +31,9 @@ func main() {
 	// Modul Autentikasi
 	userRepo := repository.NewUserRepository(db)
 	otpRepo := repository.NewOTPRepository(db)
-	authService := service.NewAuthService(userRepo, otpRepo, jwtHelper, emailService)
+	loginAttemptRepo := repository.NewLoginAttemptRepository(db)
+	tokenBlacklistRepo := repository.NewTokenBlacklistRepository(db)
+	authService := service.NewAuthService(userRepo, otpRepo, loginAttemptRepo, tokenBlacklistRepo, jwtHelper, emailService)
 	authRoute := route.NewAuthRoute(authService)
 
 	// Modul Anggaran dan Voting
@@ -90,7 +92,11 @@ func main() {
 	log.Printf("  POST /api/v1/auth/verify-otp")
 	log.Printf("  POST /api/v1/auth/resend-otp")
 	log.Printf("  POST /api/v1/auth/login")
-	log.Printf("  GET  /api/v1/auth/me        [JWT required]")
+	log.Printf("  POST /api/v1/auth/logout      [JWT required]")
+	log.Printf("  GET  /api/v1/auth/me           [JWT required]")
+	log.Printf("  GET  /api/v1/auth/profile      [JWT required]")
+	log.Printf("  PUT  /api/v1/auth/profile      [JWT required]")
+	log.Printf("  PUT  /api/v1/auth/change-password [JWT required]")
 	log.Printf("  GET  /api/v1/budgets                    [JWT]")
 	log.Printf("  GET  /api/v1/budgets/:id                [JWT]")
 	log.Printf("  POST /api/v1/budgets                    [JWT, bendahara]")
