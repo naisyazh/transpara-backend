@@ -42,7 +42,7 @@ func (r *userRepository) Save(user *model.User) (*model.User, error) {
 // FindByEmail mencari user berdasarkan alamat email.
 func (r *userRepository) FindByEmail(email string) (*model.User, error) {
 	query := `
-		SELECT id, name, email, password_hash, is_verified, created_at, updated_at
+		SELECT id, name, email, COALESCE(phone, ''), password_hash, is_verified, created_at, updated_at
 		FROM users
 		WHERE email = ?
 		LIMIT 1`
@@ -52,6 +52,7 @@ func (r *userRepository) FindByEmail(email string) (*model.User, error) {
 		&user.ID,
 		&user.Name,
 		&user.Email,
+		&user.Phone,
 		&user.PasswordHash,
 		&user.IsVerified,
 		&user.CreatedAt,
@@ -70,7 +71,7 @@ func (r *userRepository) FindByEmail(email string) (*model.User, error) {
 // FindByID mencari user berdasarkan ID.
 func (r *userRepository) FindByID(id uint64) (*model.User, error) {
 	query := `
-		SELECT id, name, email, password_hash, is_verified, created_at, updated_at
+		SELECT id, name, email, COALESCE(phone, ''), password_hash, is_verified, created_at, updated_at
 		FROM users
 		WHERE id = ?
 		LIMIT 1`
@@ -80,6 +81,7 @@ func (r *userRepository) FindByID(id uint64) (*model.User, error) {
 		&user.ID,
 		&user.Name,
 		&user.Email,
+		&user.Phone,
 		&user.PasswordHash,
 		&user.IsVerified,
 		&user.CreatedAt,
@@ -101,6 +103,26 @@ func (r *userRepository) UpdateVerified(userID uint64) error {
 	_, err := r.db.Exec(query, userID)
 	if err != nil {
 		return fmt.Errorf("gagal memperbarui status verifikasi: %w", err)
+	}
+	return nil
+}
+
+// UpdateProfile memperbarui nama dan nomor telepon user.
+func (r *userRepository) UpdateProfile(userID uint64, name, phone string) error {
+	query := `UPDATE users SET name = ?, phone = ? WHERE id = ?`
+	_, err := r.db.Exec(query, name, phone, userID)
+	if err != nil {
+		return fmt.Errorf("gagal memperbarui profil: %w", err)
+	}
+	return nil
+}
+
+// UpdatePassword memperbarui password hash user.
+func (r *userRepository) UpdatePassword(userID uint64, passwordHash string) error {
+	query := `UPDATE users SET password_hash = ? WHERE id = ?`
+	_, err := r.db.Exec(query, passwordHash, userID)
+	if err != nil {
+		return fmt.Errorf("gagal memperbarui password: %w", err)
 	}
 	return nil
 }
