@@ -147,3 +147,84 @@ func buildEmailMessage(from, to, subject, htmlBody string) string {
 		from, to, subject, htmlBody,
 	)
 }
+
+// SendWelcome mengirim email selamat datang setelah akun berhasil diverifikasi.
+func (s *EmailService) SendWelcome(toEmail, toName string) error {
+	if s.cfg.SMTPUsername == "" || s.cfg.SMTPPassword == "" {
+		return errors.New("konfigurasi SMTP belum lengkap")
+	}
+
+	body, err := buildWelcomeEmailBody(toName, s.cfg.AppName)
+	if err != nil {
+		return fmt.Errorf("gagal membuat template email: %w", err)
+	}
+
+	from := fmt.Sprintf("%s <%s>", s.cfg.SMTPSenderName, s.cfg.SMTPUsername)
+	subject := fmt.Sprintf("Selamat Datang di %s! 🎉", s.cfg.AppName)
+	message := buildEmailMessage(from, toEmail, subject, body)
+
+	auth := smtp.PlainAuth("", s.cfg.SMTPUsername, s.cfg.SMTPPassword, s.cfg.SMTPHost)
+	addr := fmt.Sprintf("%s:%d", s.cfg.SMTPHost, s.cfg.SMTPPort)
+
+	if err := smtp.SendMail(addr, auth, s.cfg.SMTPUsername, []string{toEmail}, []byte(message)); err != nil {
+		log.Printf("[SMTP] gagal mengirim welcome email ke %s: %v", toEmail, err)
+		return fmt.Errorf("gagal mengirim email: %w", err)
+	}
+
+	return nil
+}
+
+// buildWelcomeEmailBody membuat body email HTML untuk sambutan user baru.
+func buildWelcomeEmailBody(name, appName string) (string, error) {
+	const tmpl = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    body { font-family: Arial, sans-serif; background: #f4f4f4; margin: 0; padding: 20px; }
+    .container { max-width: 480px; margin: 0 auto; background: #ffffff; border-radius: 8px; padding: 32px; }
+    .header { text-align: center; margin-bottom: 24px; }
+    .header h2 { color: #2563eb; margin: 0; }
+    .welcome-box { background: #f0fdf4; border: 2px solid #22c55e; border-radius: 8px;
+                   text-align: center; padding: 20px; margin: 24px 0; }
+    .welcome-icon { font-size: 48px; }
+    .info { color: #374151; font-size: 15px; line-height: 1.8; }
+    .footer { text-align: center; color: #9ca3af; font-size: 12px; margin-top: 24px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h2>{{ .AppName }}</h2>
+    </div>
+    <div class="welcome-box">
+      <div class="welcome-icon">🎉</div>
+      <h3 style="color:#16a34a; margin:8px 0;">Akun Anda Aktif!</h3>
+    </div>
+    <p class="info">Halo <strong>{{ .Name }}</strong>,</p>
+    <p class="info">Selamat! Akun Anda di <strong>{{ .AppName }}</strong> telah berhasil diverifikasi dan siap digunakan.</p>
+    <p class="info">Dengan {{ .AppName }}, Anda dapat:</p>
+    <ul class="info">
+      <li>Memantau keuangan kelompok secara transparan</li>
+      <li>Mengajukan dan menyetujui pengeluaran bersama</li>
+      <li>Melihat riwayat transaksi kapan saja</li>
+    </ul>
+    <div class="footer">
+      <p>Email ini dikirim otomatis oleh sistem {{ .AppName }}.</p>
+    </div>
+  </div>
+</body>
+</html>`
+
+	t, err := template.New("welcome").Parse(tmpl)
+	if err != nil {
+		return "", err
+	}
+
+	var buf bytes.Buffer
+	err = t.Execute(&buf, map[string]string{
+		"Name":    name,
+		"AppName": appName,
+	})
+	return buf.String(), err
+}
