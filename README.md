@@ -43,8 +43,10 @@ Transpara (Transparent Group Financial Management System) adalah sistem pengelol
 
 | Tabel | Kolom utama | Status |
 |-------|-------------|--------|
-| users | id, name, email, password_hash, is_verified, role, created_at, updated_at | Ada (migrasi 001, 002, 007) |
+| users | id, name, email, phone, password_hash, is_verified, role, created_at, updated_at | Ada (migrasi 001, 002, 007, 010) |
 | otp_tokens | id, user_id, otp_hash, expires_at, is_used, attempt_count, created_at | Ada (migrasi 003) |
+| login_attempts | id, email, attempts, blocked_until, last_attempt_at, created_at | Ada (migrasi 011) |
+| token_blacklist | id, token, expired_at, created_at | Ada (migrasi 012) |
 | budgets | pos anggaran: nama, batas dana, periode | Ada (migrasi 004) |
 | expense_requests | pengajuan dana beserta status | Ada (migrasi 005) |
 | expense_votes | suara setuju atau tolak per pengajuan | Ada (migrasi 006) |
@@ -125,15 +127,73 @@ transpara-backend/
 
 ## Modul Autentikasi
 
+### Endpoint
+
 | Method | Endpoint | Akses | Deskripsi |
 |--------|----------|-------|-----------|
 | POST | `/api/v1/auth/register` | Publik | Daftar akun baru dan kirim OTP ke email |
 | POST | `/api/v1/auth/verify-otp` | Publik | Verifikasi akun dengan kode OTP |
 | POST | `/api/v1/auth/resend-otp` | Publik | Kirim ulang kode OTP |
 | POST | `/api/v1/auth/login` | Publik | Login dan dapatkan token JWT |
-| GET | `/api/v1/auth/me` | Login | Data pengguna dari token |
+| POST | `/api/v1/auth/logout` | Login | Logout dan invalidasi token |
+| GET | `/api/v1/auth/me` | Login | Data pengguna dari token (tanpa query DB) |
+| GET | `/api/v1/auth/profile` | Login | Profil lengkap user dari database |
+| PUT | `/api/v1/auth/profile` | Login | Perbarui nama dan nomor telepon |
+| PUT | `/api/v1/auth/change-password` | Login | Ganti password dengan verifikasi password lama |
 
 Setelah login, kirim token di setiap request terlindungi dengan header `Authorization: Bearer <token>`.
+
+### Fitur Keamanan
+
+- **OTP**: 6 digit, dibuat dengan `crypto/rand`, disimpan sebagai bcrypt hash, berlaku 5 menit, hangus setelah 5 kali salah
+- **Rate limiting login**: akun diblokir 15 menit setelah 5 kali gagal login berturut-turut
+- **Token blacklist**: token yang sudah logout disimpan di database sehingga tidak bisa dipakai lagi meskipun belum kadaluarsa
+- **Notifikasi email**: email sambutan dikirim setelah verifikasi berhasil, notifikasi login dikirim setiap kali user login
+
+### Contoh Request
+
+Register (`POST /api/v1/auth/register`):
+```json
+{
+  "name": "Naisya",
+  "email": "naisya@gmail.com",
+  "password": "password123"
+}
+```
+
+Login (`POST /api/v1/auth/login`):
+```json
+{
+  "email": "naisya@gmail.com",
+  "password": "password123"
+}
+```
+
+Update profil (`PUT /api/v1/auth/profile`):
+```json
+{
+  "name": "Naisya Gina",
+  "phone": "08123456789"
+}
+```
+
+Ganti password (`PUT /api/v1/auth/change-password`):
+```json
+{
+  "old_password": "password123",
+  "new_password": "passwordbaru123"
+}
+```
+
+### Kode Response
+
+| Kode | Arti |
+|------|------|
+| 201 | Registrasi berhasil |
+| 200 | Request berhasil |
+| 400 | Input tidak valid atau OTP salah |
+| 401 | Token tidak ada atau tidak valid |
+| 429 | Terlalu banyak percobaan login gagal, akun diblokir sementara |
 
 ---
 
