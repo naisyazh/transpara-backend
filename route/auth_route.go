@@ -304,3 +304,29 @@ func (d *AuthRoute) Logout(c *fiber.Ctx) error {
 		"message": "Logout berhasil, token telah dinonaktifkan",
 	})
 }
+
+// RefreshToken — POST /api/v1/auth/refresh
+// Memperbarui access token menggunakan refresh token yang masih valid
+func (d *AuthRoute) RefreshToken(c *fiber.Ctx) error {
+	var req model.RefreshTokenRequest
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": "Format request tidak valid, pastikan body berupa JSON",
+		})
+	}
+
+	result, err := d.authService.RefreshToken(&req)
+	if err != nil {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+			"success": false,
+			"message": err.Error(),
+		})
+	}
+
+	return c.Status(fiber.StatusOK).JSON(fiber.Map{
+		"success": true,
+		"message": "Token berhasil diperbarui",
+		"data":    result,
+	})
+}

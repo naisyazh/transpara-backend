@@ -57,4 +57,7 @@ func SetupRoutes(app *fiber.App, authHandler *AuthRoute, jwtHelper *helper.JWTHe
 
 	// ── Logout ───────────────────────────────────────────────────
 	auth.Post("/logout", middleware.RequireAuth(jwtHelper), authHandler.Logout)
+
+	// ── Refresh Token ─────────────────────────────────────────────
+	auth.Post("/refresh", authHandler.RefreshToken)
 }

@@ -48,12 +48,14 @@ func main() {
 	otpRepo := repository.NewOTPRepository(db)
 	loginAttemptRepo := repository.NewLoginAttemptRepository(db)
 	tokenBlacklistRepo := repository.NewTokenBlacklistRepository(db)
+	refreshTokenRepo := repository.NewRefreshTokenRepository(db)
 
 	authService := service.NewAuthService(
 		userRepo,
 		otpRepo,
 		loginAttemptRepo,
 		tokenBlacklistRepo,
+		refreshTokenRepo,
 		jwtHelper,
 		emailService,
 	)
