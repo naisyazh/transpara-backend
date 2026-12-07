@@ -1,7 +1,9 @@
 package helper
 
 import (
+	"crypto/rand"
 	"errors"
+	"math/big"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -88,4 +90,21 @@ func (j *JWTHelper) VerifyToken(tokenString string) (*JWTClaims, error) {
 	}
 
 	return claims, nil
+}
+
+// GenerateRefreshToken membuat refresh token acak yang aman secara kriptografis.
+// Refresh token disimpan di database dan dipakai untuk meminta access token baru.
+func (j *JWTHelper) GenerateRefreshToken() (string, error) {
+	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	const length = 64
+
+	b := make([]byte, length)
+	for i := range b {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(charset))))
+		if err != nil {
+			return "", errors.New("gagal membuat refresh token")
+		}
+		b[i] = charset[n.Int64()]
+	}
+	return string(b), nil
 }
