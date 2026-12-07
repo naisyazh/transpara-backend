@@ -81,9 +81,10 @@ type UserResponse struct {
 
 // LoginResponse — response setelah login berhasil.
 type LoginResponse struct {
-	AccessToken string       `json:"access_token"`
-	TokenType   string       `json:"token_type"`
-	User        UserResponse `json:"user"`
+	AccessToken  string       `json:"access_token"`
+	RefreshToken string       `json:"refresh_token"`
+	TokenType    string       `json:"token_type"`
+	User         UserResponse `json:"user"`
 }
 
 // ToResponse mengonversi User ke UserResponse.

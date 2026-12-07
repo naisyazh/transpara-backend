@@ -29,6 +29,8 @@ type AuthService interface {
 	ChangePassword(userID uint64, req *model.ChangePasswordRequest) error
 	// Logout menginvalidasi token dengan blacklist
 	Logout(tokenString string) error
+	// RefreshToken memperbarui access token menggunakan refresh token
+	RefreshToken(req *model.RefreshTokenRequest) (*model.TokenPairResponse, error)
 }
 
 // RegisterResult adalah hasil dari Register.
@@ -49,6 +51,7 @@ type authService struct {
 	otpRepo              model.OTPRepository
 	loginAttemptRepo     model.LoginAttemptRepository
 	tokenBlacklistRepo   model.TokenBlacklistRepository
+	refreshTokenRepo     model.RefreshTokenRepository
 	jwtHelper            *helper.JWTHelper
 	emailService         *email.EmailService
 	validate             *validator.Validate
@@ -60,6 +63,7 @@ func NewAuthService(
 	otpRepo model.OTPRepository,
 	loginAttemptRepo model.LoginAttemptRepository,
 	tokenBlacklistRepo model.TokenBlacklistRepository,
+	refreshTokenRepo model.RefreshTokenRepository,
 	jwtHelper *helper.JWTHelper,
 	emailService *email.EmailService,
 ) AuthService {
@@ -68,6 +72,7 @@ func NewAuthService(
 		otpRepo:            otpRepo,
 		loginAttemptRepo:   loginAttemptRepo,
 		tokenBlacklistRepo: tokenBlacklistRepo,
+		refreshTokenRepo:   refreshTokenRepo,
 		jwtHelper:          jwtHelper,
 		emailService:       emailService,
 		validate:           validator.New(),
@@ -297,6 +302,14 @@ func (uc *authService) Login(req *model.LoginRequest) (*model.LoginResponse, err
 		return nil, errors.New("gagal membuat token, coba lagi")
 	}
 
+	// Generate refresh token dan simpan ke database
+	refreshToken, err := uc.jwtHelper.GenerateRefreshToken()
+	if err != nil {
+		return nil, errors.New("gagal membuat refresh token, coba lagi")
+	}
+	expiredAt := time.Now().Add(model.RefreshTokenExpiredDay)
+	_ = uc.refreshTokenRepo.Save(user.ID, refreshToken, expiredAt)
+
 	// Kirim notifikasi email login (non-blocking, tidak ganggu response)
 	go func() {
 		loginTime := time.Now().Format("02 January 2006, 15:04:05 WIB")
@@ -304,9 +317,10 @@ func (uc *authService) Login(req *model.LoginRequest) (*model.LoginResponse, err
 	}()
 
 	return &model.LoginResponse{
-		AccessToken: token,
-		TokenType:   "Bearer",
-		User:        *user.ToResponse(),
+		AccessToken:  token,
+		RefreshToken: refreshToken,
+		TokenType:    "Bearer",
+		User:         *user.ToResponse(),
 	}, nil
 }
 
@@ -455,4 +469,58 @@ func (uc *authService) Logout(tokenString string) error {
 	_ = uc.tokenBlacklistRepo.DeleteExpired()
 
 	return nil
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// RefreshToken — perbarui access token menggunakan refresh token yang valid
+// ─────────────────────────────────────────────────────────────────────────────
+func (uc *authService) RefreshToken(req *model.RefreshTokenRequest) (*model.TokenPairResponse, error) {
+	if err := uc.validate.Struct(req); err != nil {
+		return nil, errors.New("refresh token wajib diisi")
+	}
+
+	// Cari refresh token di database
+	rt, err := uc.refreshTokenRepo.FindByToken(req.RefreshToken)
+	if err != nil {
+		return nil, errors.New("refresh token tidak valid")
+	}
+
+	// Cek apakah sudah dipakai
+	if rt.IsUsed {
+		return nil, errors.New("refresh token sudah digunakan, silakan login ulang")
+	}
+
+	// Cek apakah sudah kadaluarsa
+	if time.Now().After(rt.ExpiredAt) {
+		return nil, errors.New("refresh token sudah kadaluarsa, silakan login ulang")
+	}
+
+	// Ambil data user
+	user, err := uc.userRepo.FindByID(rt.UserID)
+	if err != nil {
+		return nil, errors.New("user tidak ditemukan")
+	}
+
+	// Tandai refresh token lama sebagai sudah dipakai (one-time use)
+	_ = uc.refreshTokenRepo.MarkUsed(rt.ID)
+
+	// Generate access token baru
+	newAccessToken, err := uc.jwtHelper.GenerateToken(user.ID, user.Name, user.Email)
+	if err != nil {
+		return nil, errors.New("gagal membuat token baru, coba lagi")
+	}
+
+	// Generate refresh token baru (token rotation untuk keamanan)
+	newRefreshToken, err := uc.jwtHelper.GenerateRefreshToken()
+	if err != nil {
+		return nil, errors.New("gagal membuat refresh token baru, coba lagi")
+	}
+	expiredAt := time.Now().Add(model.RefreshTokenExpiredDay)
+	_ = uc.refreshTokenRepo.Save(user.ID, newRefreshToken, expiredAt)
+
+	return &model.TokenPairResponse{
+		AccessToken:  newAccessToken,
+		RefreshToken: newRefreshToken,
+		TokenType:    "Bearer",
+	}, nil
 }
