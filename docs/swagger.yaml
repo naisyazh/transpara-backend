@@ -1,13 +1,903 @@
 basePath: /api/v1
+definitions:
+  model.BudgetRequest:
+    properties:
+      description:
+        maxLength: 1000
+        type: string
+      end_date:
+        type: string
+      max_amount:
+        type: number
+      name:
+        maxLength: 150
+        minLength: 3
+        type: string
+      start_date:
+        type: string
+    required:
+    - end_date
+    - max_amount
+    - name
+    - start_date
+    type: object
+  model.ChangePasswordRequest:
+    properties:
+      new_password:
+        minLength: 8
+        type: string
+      old_password:
+        type: string
+    required:
+    - new_password
+    - old_password
+    type: object
+  model.CreateCategoryRequest:
+    properties:
+      name:
+        maxLength: 100
+        minLength: 2
+        type: string
+      type:
+        enum:
+        - income
+        - expense
+        type: string
+    required:
+    - name
+    - type
+    type: object
+  model.CreateExpenseRequest:
+    properties:
+      amount:
+        type: number
+      budget_id:
+        type: integer
+      reason:
+        minLength: 5
+        type: string
+      title:
+        maxLength: 150
+        minLength: 3
+        type: string
+    required:
+    - amount
+    - budget_id
+    - reason
+    - title
+    type: object
+  model.CreateTransactionRequest:
+    properties:
+      amount:
+        type: number
+      category_id:
+        type: integer
+      description:
+        maxLength: 255
+        minLength: 3
+        type: string
+      expense_request_id:
+        type: integer
+      transaction_date:
+        type: string
+      type:
+        enum:
+        - income
+        - expense
+        type: string
+    required:
+    - category_id
+    - description
+    - transaction_date
+    - type
+    type: object
+  model.LoginRequest:
+    properties:
+      email:
+        type: string
+      password:
+        type: string
+    required:
+    - email
+    - password
+    type: object
+  model.RegisterRequest:
+    properties:
+      email:
+        type: string
+      name:
+        maxLength: 100
+        minLength: 2
+        type: string
+      password:
+        minLength: 8
+        type: string
+    required:
+    - email
+    - name
+    - password
+    type: object
+  model.ResendOTPRequest:
+    properties:
+      email:
+        type: string
+    required:
+    - email
+    type: object
+  model.UpdateProfileRequest:
+    properties:
+      name:
+        maxLength: 100
+        minLength: 2
+        type: string
+      phone:
+        maxLength: 20
+        minLength: 8
+        type: string
+    required:
+    - name
+    type: object
+  model.VerifyOTPRequest:
+    properties:
+      email:
+        type: string
+      otp:
+        type: string
+    required:
+    - email
+    - otp
+    type: object
+  model.VoteRequest:
+    properties:
+      vote:
+        enum:
+        - "yes"
+        - "no"
+        type: string
+    required:
+    - vote
+    type: object
 host: localhost:8080
 info:
   contact: {}
-  description: API Documentation for Transpara Backend
-  title: Transpara API
+  description: |-
+    API Documentation for Transpara Backend.
+    Backend untuk sistem pengelolaan anggaran, voting, dan transaksi keuangan.
+  title: Transpara Backend API
   version: "1.0"
-paths: {}
+paths:
+  /auth/change-password:
+    put:
+      consumes:
+      - application/json
+      description: Mengganti password dengan verifikasi password lama.
+      parameters:
+      - description: Data perubahan password
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.ChangePasswordRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Password berhasil diperbarui
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Perubahan password gagal
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Token tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Ganti password
+      tags:
+      - Authentication
+  /auth/login:
+    post:
+      consumes:
+      - application/json
+      description: Login menggunakan email dan password untuk mendapatkan JWT.
+      parameters:
+      - description: Data login
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.LoginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Login berhasil
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Login gagal
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Login user
+      tags:
+      - Authentication
+  /auth/logout:
+    post:
+      description: Menonaktifkan token JWT yang sedang digunakan.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Logout berhasil
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Token tidak ditemukan atau logout gagal
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Token tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Logout user
+      tags:
+      - Authentication
+  /auth/profile:
+    get:
+      description: Mengambil data profil lengkap pengguna dari database.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Profil berhasil diambil
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Token tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Profil tidak ditemukan
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Ambil profil user
+      tags:
+      - Authentication
+    put:
+      consumes:
+      - application/json
+      description: Memperbarui nama dan nomor telepon pengguna.
+      parameters:
+      - description: Data profil baru
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.UpdateProfileRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Profil berhasil diperbarui
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Request tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Token tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Perbarui profil user
+      tags:
+      - Authentication
+  /auth/register:
+    post:
+      consumes:
+      - application/json
+      description: Mendaftarkan akun pengguna baru.
+      parameters:
+      - description: Data registrasi
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.RegisterRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Registrasi berhasil
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Request tidak valid atau registrasi gagal
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Register user
+      tags:
+      - Authentication
+  /auth/resend-otp:
+    post:
+      consumes:
+      - application/json
+      description: Mengirim ulang kode OTP untuk verifikasi akun.
+      parameters:
+      - description: Data permintaan OTP
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.ResendOTPRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OTP berhasil dikirim
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Permintaan gagal
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Kirim ulang OTP
+      tags:
+      - Authentication
+  /auth/verify-otp:
+    post:
+      consumes:
+      - application/json
+      description: Memverifikasi kode OTP untuk mengaktifkan akun pengguna.
+      parameters:
+      - description: Data verifikasi OTP
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.VerifyOTPRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Verifikasi berhasil
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Verifikasi gagal
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Verifikasi OTP
+      tags:
+      - Authentication
+  /budgets:
+    get:
+      description: Mengambil seluruh daftar pos anggaran.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Daftar pos anggaran berhasil diambil
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Ambil daftar pos anggaran
+      tags:
+      - Budget
+    post:
+      consumes:
+      - application/json
+      description: Membuat pos anggaran baru. Khusus pengguna dengan role bendahara.
+      parameters:
+      - description: Data pos anggaran
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.BudgetRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Pos anggaran berhasil dibuat
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Request tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Tidak memiliki hak akses
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Buat pos anggaran
+      tags:
+      - Budget
+  /budgets/{id}:
+    get:
+      description: Mengambil detail pos anggaran berdasarkan ID.
+      parameters:
+      - description: ID pos anggaran
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Detail pos anggaran berhasil diambil
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: ID tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Pos anggaran tidak ditemukan
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Ambil detail pos anggaran
+      tags:
+      - Budget
+    put:
+      consumes:
+      - application/json
+      description: Memperbarui data pos anggaran berdasarkan ID. Khusus bendahara.
+      parameters:
+      - description: ID pos anggaran
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Data pos anggaran yang diperbarui
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.BudgetRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Pos anggaran berhasil diperbarui
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: ID atau request tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Tidak memiliki hak akses
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Perbarui pos anggaran
+      tags:
+      - Budget
+  /categories:
+    get:
+      description: Mengambil daftar kategori transaksi berdasarkan tipe income atau
+        expense. Jika tipe tidak diisi, semua kategori ditampilkan.
+      parameters:
+      - description: Tipe kategori
+        enum:
+        - income
+        - expense
+        in: query
+        name: type
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Daftar kategori berhasil diambil
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Filter Kategori Transaksi
+      tags:
+      - Category
+    post:
+      consumes:
+      - application/json
+      description: Membuat kategori transaksi baru. Khusus pengguna dengan role bendahara.
+      parameters:
+      - description: Data kategori transaksi
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.CreateCategoryRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Kategori berhasil dibuat
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Format request tidak valid atau pembuatan gagal
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Tidak memiliki hak akses
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Buat kategori transaksi
+      tags:
+      - Category
+  /expense-requests:
+    get:
+      description: Mengambil daftar pengajuan dana dengan filter status opsional.
+      parameters:
+      - description: Filter status pengajuan
+        enum:
+        - pending
+        - approved
+        - rejected
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Daftar pengajuan dana berhasil diambil
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Ambil daftar pengajuan dana
+      tags:
+      - Expense Request & Voting
+    post:
+      consumes:
+      - application/json
+      description: Membuat pengajuan dana baru. Dapat dilakukan oleh anggota dan bendahara.
+      parameters:
+      - description: Data pengajuan dana
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.CreateExpenseRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Pengajuan dana berhasil dibuat
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Request tidak valid atau pengajuan gagal
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Buat pengajuan dana
+      tags:
+      - Expense Request & Voting
+  /expense-requests/{id}:
+    get:
+      description: Mengambil detail pengajuan dana berdasarkan ID.
+      parameters:
+      - description: ID pengajuan dana
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Detail pengajuan dana berhasil diambil
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: ID pengajuan tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Pengajuan tidak ditemukan
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Ambil detail pengajuan dana
+      tags:
+      - Expense Request & Voting
+  /expense-requests/{id}/vote:
+    post:
+      consumes:
+      - application/json
+      description: Memberikan suara setuju (yes) atau tidak setuju (no) terhadap pengajuan
+        dana.
+      parameters:
+      - description: ID pengajuan dana
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 'Pilihan voting: yes atau no'
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.VoteRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Suara berhasil dicatat
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: ID atau request tidak valid, atau voting gagal
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Berikan suara pada pengajuan dana
+      tags:
+      - Expense Request & Voting
+  /transactions:
+    get:
+      description: Mengambil daftar transaksi keuangan dengan filter opsional berdasarkan
+        tipe, kategori, dan rentang tanggal.
+      parameters:
+      - description: Filter tipe transaksi
+        enum:
+        - income
+        - expense
+        in: query
+        name: type
+        type: string
+      - description: Filter berdasarkan ID kategori
+        in: query
+        name: category_id
+        type: integer
+      - description: Tanggal awal (YYYY-MM-DD)
+        in: query
+        name: from
+        type: string
+      - description: Tanggal akhir (YYYY-MM-DD)
+        in: query
+        name: to
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Daftar transaksi berhasil diambil
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: category_id tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Ambil daftar transaksi
+      tags:
+      - Transaction
+    post:
+      consumes:
+      - application/json
+      description: Mencatat transaksi keuangan baru. Khusus pengguna dengan role bendahara.
+      parameters:
+      - description: Data transaksi keuangan
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.CreateTransactionRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Transaksi berhasil dicatat
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Format request tidak valid atau transaksi gagal
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Tidak memiliki hak akses
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Buat transaksi keuangan
+      tags:
+      - Transaction
+  /transactions/{id}:
+    get:
+      description: Mengambil detail transaksi keuangan berdasarkan ID.
+      parameters:
+      - description: ID transaksi
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Detail transaksi berhasil diambil
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: ID transaksi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Transaksi tidak ditemukan
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Ambil detail transaksi
+      tags:
+      - Transaction
+  /transactions/summary:
+    get:
+      description: Mengambil ringkasan saldo dan transaksi keuangan.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Ringkasan saldo berhasil diambil
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Ambil ringkasan saldo
+      tags:
+      - Transaction
 securityDefinitions:
   BearerAuth:
+    description: 'Masukkan token dengan format: Bearer <token>'
     in: header
     name: Authorization
     type: apiKey
