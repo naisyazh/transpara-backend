@@ -31,6 +31,10 @@ type AuthService interface {
 	Logout(tokenString string) error
 	// RefreshToken memperbarui access token menggunakan refresh token
 	RefreshToken(req *model.RefreshTokenRequest) (*model.TokenPairResponse, error)
+	// ForgotPassword mengirim OTP reset password ke email user
+	ForgotPassword(req *model.ForgotPasswordRequest) error
+	// ResetPassword mengonfirmasi OTP dan mengganti password baru
+	ResetPassword(req *model.ResetPasswordRequest) error
 }
 
 // RegisterResult adalah hasil dari Register.
@@ -52,6 +56,7 @@ type authService struct {
 	loginAttemptRepo     model.LoginAttemptRepository
 	tokenBlacklistRepo   model.TokenBlacklistRepository
 	refreshTokenRepo     model.RefreshTokenRepository
+	passwordResetRepo    model.PasswordResetRepository
 	jwtHelper            *helper.JWTHelper
 	emailService         *email.EmailService
 	validate             *validator.Validate
@@ -64,6 +69,7 @@ func NewAuthService(
 	loginAttemptRepo model.LoginAttemptRepository,
 	tokenBlacklistRepo model.TokenBlacklistRepository,
 	refreshTokenRepo model.RefreshTokenRepository,
+	passwordResetRepo model.PasswordResetRepository,
 	jwtHelper *helper.JWTHelper,
 	emailService *email.EmailService,
 ) AuthService {
@@ -73,6 +79,7 @@ func NewAuthService(
 		loginAttemptRepo:   loginAttemptRepo,
 		tokenBlacklistRepo: tokenBlacklistRepo,
 		refreshTokenRepo:   refreshTokenRepo,
+		passwordResetRepo:  passwordResetRepo,
 		jwtHelper:          jwtHelper,
 		emailService:       emailService,
 		validate:           validator.New(),
@@ -523,4 +530,103 @@ func (uc *authService) RefreshToken(req *model.RefreshTokenRequest) (*model.Toke
 		RefreshToken: newRefreshToken,
 		TokenType:    "Bearer",
 	}, nil
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ForgotPassword — kirim OTP reset password ke email user
+// ─────────────────────────────────────────────────────────────────────────────
+func (uc *authService) ForgotPassword(req *model.ForgotPasswordRequest) error {
+	if err := uc.validate.Struct(req); err != nil {
+		var ve validator.ValidationErrors
+		if errors.As(err, &ve) {
+			return errors.New(buildValidationMessage(ve[0]))
+		}
+		return errors.New("input tidak valid")
+	}
+
+	req.Email = strings.TrimSpace(strings.ToLower(req.Email))
+
+	// Cek apakah email terdaftar
+	user, err := uc.userRepo.FindByEmail(req.Email)
+	if err != nil {
+		// Kembalikan pesan umum agar tidak bocorkan apakah email terdaftar
+		return nil
+	}
+
+	// Hapus OTP lama jika ada
+	_ = uc.passwordResetRepo.DeleteByEmail(req.Email)
+
+	// Generate OTP 6 digit
+	otpCode, err := generateOTP()
+	if err != nil {
+		return errors.New("gagal membuat OTP, coba lagi")
+	}
+
+	// Hash OTP sebelum disimpan
+	otpHash, err := bcrypt.GenerateFromPassword([]byte(otpCode), bcrypt.DefaultCost)
+	if err != nil {
+		return errors.New("gagal memproses OTP, coba lagi")
+	}
+
+	expiredAt := time.Now().Add(model.PasswordResetExpired)
+	if err := uc.passwordResetRepo.Save(req.Email, string(otpHash), expiredAt); err != nil {
+		return errors.New("gagal menyimpan OTP, coba lagi")
+	}
+
+	// Kirim OTP ke email
+	if err := uc.emailService.SendPasswordReset(user.Email, user.Name, otpCode); err != nil {
+		return fmt.Errorf("gagal mengirim email reset password, coba lagi")
+	}
+
+	return nil
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ResetPassword — verifikasi OTP dan ganti password baru
+// ─────────────────────────────────────────────────────────────────────────────
+func (uc *authService) ResetPassword(req *model.ResetPasswordRequest) error {
+	if err := uc.validate.Struct(req); err != nil {
+		var ve validator.ValidationErrors
+		if errors.As(err, &ve) {
+			return errors.New(buildValidationMessage(ve[0]))
+		}
+		return errors.New("input tidak valid")
+	}
+
+	req.Email = strings.TrimSpace(strings.ToLower(req.Email))
+
+	// Cari OTP reset yang aktif
+	pr, err := uc.passwordResetRepo.FindActiveByEmail(req.Email)
+	if err != nil {
+		return errors.New("OTP tidak valid atau sudah kadaluarsa, minta OTP baru")
+	}
+
+	// Verifikasi OTP
+	if err := bcrypt.CompareHashAndPassword([]byte(pr.OTPHash), []byte(req.OTP)); err != nil {
+		return errors.New("OTP salah, periksa kembali kode yang dikirim ke email Anda")
+	}
+
+	// Tandai OTP sebagai sudah dipakai
+	_ = uc.passwordResetRepo.MarkUsed(pr.ID)
+
+	// Hash password baru
+	newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return errors.New("gagal memproses password baru, coba lagi")
+	}
+
+	// Update password di database
+	user, err := uc.userRepo.FindByEmail(req.Email)
+	if err != nil {
+		return errors.New("user tidak ditemukan")
+	}
+
+	if err := uc.userRepo.UpdatePassword(user.ID, string(newHash)); err != nil {
+		return errors.New("gagal memperbarui password, coba lagi")
+	}
+
+	// Hapus semua refresh token agar semua sesi aktif diakhiri
+	_ = uc.refreshTokenRepo.DeleteByUserID(user.ID)
+
+	return nil
 }
