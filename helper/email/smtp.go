@@ -383,3 +383,24 @@ func buildPasswordResetEmailBody(name, otpCode, appName string) (string, error) 
 	})
 	return buf.String(), err
 }
+
+// SendNotification mengirim email dengan subject dan body HTML custom.
+// Digunakan oleh notification worker untuk mengirim berbagai jenis notifikasi.
+func (s *EmailService) SendNotification(toEmail, subject, htmlBody string) error {
+	if s.cfg.SMTPUsername == "" || s.cfg.SMTPPassword == "" {
+		return errors.New("konfigurasi SMTP belum lengkap")
+	}
+
+	from := fmt.Sprintf("%s <%s>", s.cfg.SMTPSenderName, s.cfg.SMTPUsername)
+	message := buildEmailMessage(from, toEmail, subject, htmlBody)
+
+	auth := smtp.PlainAuth("", s.cfg.SMTPUsername, s.cfg.SMTPPassword, s.cfg.SMTPHost)
+	addr := fmt.Sprintf("%s:%d", s.cfg.SMTPHost, s.cfg.SMTPPort)
+
+	if err := smtp.SendMail(addr, auth, s.cfg.SMTPUsername, []string{toEmail}, []byte(message)); err != nil {
+		log.Printf("[SMTP] gagal mengirim notifikasi ke %s: %v", toEmail, err)
+		return fmt.Errorf("gagal mengirim email: %w", err)
+	}
+
+	return nil
+}
