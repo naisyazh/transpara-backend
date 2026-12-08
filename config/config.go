@@ -8,69 +8,92 @@ import (
 	"github.com/joho/godotenv"
 )
 
-// Config menyimpan semua konfigurasi aplikasi yang dibaca dari file .env.
 type Config struct {
 	AppPort string
 	AppName string
 
+	// Database
 	DBHost string
 	DBPort string
 	DBUser string
 	DBPass string
 	DBName string
 
+	// JWT
 	JWTSecret      string
 	JWTIssuer      string
 	JWTExpiredHour int
 
-	// Konfigurasi SMTP untuk pengiriman email OTP
+	// SMTP
 	SMTPHost       string
 	SMTPPort       int
 	SMTPUsername   string
 	SMTPPassword   string
 	SMTPSenderName string
+
+	// Redis untuk Background Job
+	RedisAddr     string
+	RedisPassword string
+	RedisDB       int
 }
 
-// Load membaca file .env dan mengembalikan struct Config yang sudah terisi.
 func Load() *Config {
 	if err := godotenv.Load(); err != nil {
-		log.Fatal("Gagal memuat file .env — pastikan file .env ada di root project")
+		log.Fatal("Error loading .env file")
 	}
 
 	return &Config{
+		// Application
 		AppPort: getEnv("APP_PORT", "8080"),
 		AppName: getEnv("APP_NAME", "Transpara API"),
 
+		// Database
 		DBHost: getEnv("DB_HOST", "localhost"),
 		DBPort: getEnv("DB_PORT", "3306"),
 		DBUser: getEnv("DB_USER", "root"),
 		DBPass: getEnv("DB_PASS", ""),
 		DBName: getEnv("DB_NAME", "transpara"),
 
+		// JWT
 		JWTSecret:      getEnv("JWT_SECRET", ""),
 		JWTIssuer:      getEnv("JWT_ISSUER", "transpara-api"),
 		JWTExpiredHour: getEnvInt("JWT_EXPIRED_HOUR", 24),
 
+		// SMTP
 		SMTPHost:       getEnv("SMTP_HOST", "smtp.gmail.com"),
 		SMTPPort:       getEnvInt("SMTP_PORT", 587),
 		SMTPUsername:   getEnv("SMTP_USERNAME", ""),
 		SMTPPassword:   getEnv("SMTP_PASSWORD", ""),
 		SMTPSenderName: getEnv("SMTP_SENDER_NAME", "Transpara"),
+
+		// Redis untuk Background Job
+		RedisAddr:     getEnv("REDIS_ADDR", "localhost:6379"),
+		RedisPassword: getEnv("REDIS_PASSWORD", ""),
+		RedisDB:       getEnvInt("REDIS_DB", 0),
 	}
 }
 
 func getEnv(key, defaultValue string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
+	value := os.Getenv(key)
+
+	if value == "" {
+		return defaultValue
 	}
-	return defaultValue
+
+	return value
 }
 
 func getEnvInt(key string, defaultValue int) int {
-	if value := os.Getenv(key); value != "" {
-		if intVal, err := strconv.Atoi(value); err == nil {
-			return intVal
-		}
+	value := os.Getenv(key)
+
+	if value == "" {
+		return defaultValue
 	}
-	return defaultValue
+
+	intValue, err := strconv.Atoi(value)
+	if err != nil {
+		return defaultValue
+	}
+
+	return intValue
 }
