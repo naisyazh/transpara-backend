@@ -4,6 +4,7 @@ package route
 import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/swagger"
+	"github.com/transpara/backend/app/model"
 	"github.com/transpara/backend/helper"
 	"github.com/transpara/backend/middleware"
 )
@@ -14,7 +15,7 @@ import (
 // Route modul lain didaftarkan lewat fungsi terpisah dari main.go:
 //   - SetupBudgetRoutes
 //   - SetupTransactionRoutes
-func SetupRoutes(app *fiber.App, authHandler *AuthRoute, jwtHelper *helper.JWTHelper) {
+func SetupRoutes(app *fiber.App, authHandler *AuthRoute, jwtHelper *helper.JWTHelper, blacklistRepo model.TokenBlacklistRepository) {
 
 	// ── Swagger Documentation ────────────────────────────────────
 	app.Get("/swagger/*", swagger.HandlerDefault)
@@ -38,7 +39,7 @@ func SetupRoutes(app *fiber.App, authHandler *AuthRoute, jwtHelper *helper.JWTHe
 	auth.Post("/login", authHandler.Login)
 
 	// ── Endpoint yang dilindungi JWT ─────────────────────────────
-	auth.Get("/me", middleware.RequireAuth(jwtHelper), func(c *fiber.Ctx) error {
+	auth.Get("/me", middleware.RequireAuth(jwtHelper, blacklistRepo), func(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusOK).JSON(fiber.Map{
 			"success": true,
 			"message": "Data user berhasil diambil",
@@ -51,12 +52,12 @@ func SetupRoutes(app *fiber.App, authHandler *AuthRoute, jwtHelper *helper.JWTHe
 	})
 
 	// ── Endpoint Profil ──────────────────────────────────────────
-	auth.Get("/profile", middleware.RequireAuth(jwtHelper), authHandler.GetProfile)
-	auth.Put("/profile", middleware.RequireAuth(jwtHelper), authHandler.UpdateProfile)
-	auth.Put("/change-password", middleware.RequireAuth(jwtHelper), authHandler.ChangePassword)
+	auth.Get("/profile", middleware.RequireAuth(jwtHelper, blacklistRepo), authHandler.GetProfile)
+	auth.Put("/profile", middleware.RequireAuth(jwtHelper, blacklistRepo), authHandler.UpdateProfile)
+	auth.Put("/change-password", middleware.RequireAuth(jwtHelper, blacklistRepo), authHandler.ChangePassword)
 
 	// ── Logout ───────────────────────────────────────────────────
-	auth.Post("/logout", middleware.RequireAuth(jwtHelper), authHandler.Logout)
+	auth.Post("/logout", middleware.RequireAuth(jwtHelper, blacklistRepo), authHandler.Logout)
 
 	// ── Refresh Token ─────────────────────────────────────────────
 	auth.Post("/refresh", authHandler.RefreshToken)

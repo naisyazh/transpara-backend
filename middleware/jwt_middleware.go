@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/transpara/backend/app/model"
 	"github.com/transpara/backend/helper"
 )
 
@@ -19,9 +20,8 @@ import (
 // Cara pakai di router:
 //
 //	protected.Get("/profile", middleware.RequireAuth(jwtHelper), handler.Profile)
-func RequireAuth(jwtHelper *helper.JWTHelper) fiber.Handler {
+func RequireAuth(jwtHelper *helper.JWTHelper, blacklistRepo ...model.TokenBlacklistRepository) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		// Ambil header Authorization
 		authHeader := c.Get("Authorization")
 		if authHeader == "" {
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
@@ -30,7 +30,6 @@ func RequireAuth(jwtHelper *helper.JWTHelper) fiber.Handler {
 			})
 		}
 
-		// Format header harus: "Bearer <token>"
 		parts := strings.SplitN(authHeader, " ", 2)
 		if len(parts) != 2 || strings.ToLower(parts[0]) != "bearer" {
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
@@ -41,7 +40,6 @@ func RequireAuth(jwtHelper *helper.JWTHelper) fiber.Handler {
 
 		tokenString := parts[1]
 
-		// Verifikasi token — cek tanda tangan dan masa berlaku
 		claims, err := jwtHelper.VerifyToken(tokenString)
 		if err != nil {
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
@@ -50,14 +48,21 @@ func RequireAuth(jwtHelper *helper.JWTHelper) fiber.Handler {
 			})
 		}
 
-		// Simpan data user ke context agar handler bisa akses tanpa query DB
-		// Gunakan c.Locals("key", value) untuk menyimpan,
-		// dan c.Locals("key") untuk mengambil di handler
+		// Cek token blacklist jika repository disediakan
+		if len(blacklistRepo) > 0 && blacklistRepo[0] != nil {
+			isBlacklisted, err := blacklistRepo[0].IsBlacklisted(tokenString)
+			if err == nil && isBlacklisted {
+				return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+					"success": false,
+					"message": "Token sudah tidak aktif, silakan login kembali",
+				})
+			}
+		}
+
 		c.Locals("userID", claims.UserID)
 		c.Locals("userName", claims.Name)
 		c.Locals("userEmail", claims.Email)
 
-		// Lanjutkan ke handler berikutnya
 		return c.Next()
 	}
 }
