@@ -49,6 +49,7 @@ func main() {
 	loginAttemptRepo := repository.NewLoginAttemptRepository(db)
 	tokenBlacklistRepo := repository.NewTokenBlacklistRepository(db)
 	refreshTokenRepo := repository.NewRefreshTokenRepository(db)
+	passwordResetRepo := repository.NewPasswordResetRepository(db)
 
 	authService := service.NewAuthService(
 		userRepo,
@@ -56,6 +57,7 @@ func main() {
 		loginAttemptRepo,
 		tokenBlacklistRepo,
 		refreshTokenRepo,
+		passwordResetRepo,
 		jwtHelper,
 		emailService,
 	)

@@ -330,3 +330,47 @@ func (d *AuthRoute) RefreshToken(c *fiber.Ctx) error {
 		"data":    result,
 	})
 }
+
+// ForgotPassword — POST /api/v1/auth/forgot-password
+// Mengirim OTP reset password ke email user
+func (d *AuthRoute) ForgotPassword(c *fiber.Ctx) error {
+	var req model.ForgotPasswordRequest
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": "Format request tidak valid, pastikan body berupa JSON",
+		})
+	}
+
+	// Selalu return sukses agar tidak bocorkan apakah email terdaftar
+	_ = d.authService.ForgotPassword(&req)
+
+	return c.Status(fiber.StatusOK).JSON(fiber.Map{
+		"success": true,
+		"message": "Jika email terdaftar, kode OTP telah dikirim ke email Anda",
+	})
+}
+
+// ResetPassword — POST /api/v1/auth/reset-password
+// Verifikasi OTP dan ganti password baru
+func (d *AuthRoute) ResetPassword(c *fiber.Ctx) error {
+	var req model.ResetPasswordRequest
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": "Format request tidak valid, pastikan body berupa JSON",
+		})
+	}
+
+	if err := d.authService.ResetPassword(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": err.Error(),
+		})
+	}
+
+	return c.Status(fiber.StatusOK).JSON(fiber.Map{
+		"success": true,
+		"message": "Password berhasil direset, silakan login dengan password baru",
+	})
+}

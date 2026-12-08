@@ -60,4 +60,8 @@ func SetupRoutes(app *fiber.App, authHandler *AuthRoute, jwtHelper *helper.JWTHe
 
 	// ── Refresh Token ─────────────────────────────────────────────
 	auth.Post("/refresh", authHandler.RefreshToken)
+
+	// ── Reset Password (publik) ────────────────────────────────────
+	auth.Post("/forgot-password", authHandler.ForgotPassword)
+	auth.Post("/reset-password", authHandler.ResetPassword)
 }
