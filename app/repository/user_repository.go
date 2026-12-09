@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/go-sql-driver/mysql"
+	"github.com/lib/pq"
 	"github.com/transpara/backend/app/model"
 )
 
@@ -20,9 +20,20 @@ func NewUserRepository(db *sql.DB) model.UserRepository {
 
 // Save menyimpan user baru ke tabel users.
 func (r *userRepository) Save(user *model.User) (*model.User, error) {
-	query := `INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)`
+	query := `
+		INSERT INTO users (name, email, password_hash)
+		VALUES ($1, $2, $3)
+		RETURNING id`
 
-	result, err := r.db.Exec(query, user.Name, user.Email, user.PasswordHash)
+	var newID uint64
+
+	err := r.db.QueryRow(
+		query,
+		user.Name,
+		user.Email,
+		user.PasswordHash,
+	).Scan(&newID)
+
 	if err != nil {
 		if isDuplicateEmailError(err) {
 			return nil, errors.New("email sudah terdaftar, gunakan email lain")
@@ -30,12 +41,7 @@ func (r *userRepository) Save(user *model.User) (*model.User, error) {
 		return nil, fmt.Errorf("gagal menyimpan user: %w", err)
 	}
 
-	lastID, err := result.LastInsertId()
-	if err != nil {
-		return nil, fmt.Errorf("gagal mengambil ID user baru: %w", err)
-	}
-
-	return r.FindByID(uint64(lastID))
+	return r.FindByID(newID)
 }
 
 // FindByEmail mencari user berdasarkan alamat email.
@@ -44,7 +50,7 @@ func (r *userRepository) FindByEmail(email string) (*model.User, error) {
 		SELECT id, name, email, COALESCE(phone, ''),
 		       password_hash, is_verified, created_at, updated_at
 		FROM users
-		WHERE email = ?
+		WHERE email = $1
 		LIMIT 1`
 
 	user := &model.User{}
@@ -76,7 +82,7 @@ func (r *userRepository) FindByID(id uint64) (*model.User, error) {
 		SELECT id, name, email, COALESCE(phone, ''),
 		       password_hash, is_verified, created_at, updated_at
 		FROM users
-		WHERE id = ?
+		WHERE id = $1
 		LIMIT 1`
 
 	user := &model.User{}
@@ -104,7 +110,7 @@ func (r *userRepository) FindByID(id uint64) (*model.User, error) {
 
 // UpdateVerified menandai akun user sebagai sudah terverifikasi.
 func (r *userRepository) UpdateVerified(userID uint64) error {
-	query := `UPDATE users SET is_verified = 1 WHERE id = ?`
+	query := `UPDATE users SET is_verified = TRUE WHERE id = $1`
 
 	_, err := r.db.Exec(query, userID)
 	if err != nil {
@@ -116,7 +122,7 @@ func (r *userRepository) UpdateVerified(userID uint64) error {
 
 // UpdateProfile memperbarui nama dan nomor telepon user.
 func (r *userRepository) UpdateProfile(userID uint64, name, phone string) error {
-	query := `UPDATE users SET name = ?, phone = ? WHERE id = ?`
+	query := `UPDATE users SET name = $1, phone = $2 WHERE id = $3`
 
 	_, err := r.db.Exec(query, name, phone, userID)
 	if err != nil {
@@ -128,7 +134,7 @@ func (r *userRepository) UpdateProfile(userID uint64, name, phone string) error 
 
 // UpdatePassword memperbarui password hash user.
 func (r *userRepository) UpdatePassword(userID uint64, passwordHash string) error {
-	query := `UPDATE users SET password_hash = ? WHERE id = ?`
+	query := `UPDATE users SET password_hash = $1 WHERE id = $2`
 
 	_, err := r.db.Exec(query, passwordHash, userID)
 	if err != nil {
@@ -144,9 +150,8 @@ func (r *userRepository) FindVerifiedUsers() ([]model.User, error) {
 		SELECT id, name, email, COALESCE(phone, ''),
 		       password_hash, is_verified, created_at, updated_at
 		FROM users
-		WHERE is_verified = 1
-		ORDER BY id ASC
-	`
+		WHERE is_verified = TRUE
+		ORDER BY id ASC`
 
 	rows, err := r.db.Query(query)
 	if err != nil {
@@ -184,12 +189,12 @@ func (r *userRepository) FindVerifiedUsers() ([]model.User, error) {
 	return users, nil
 }
 
-// isDuplicateEmailError memeriksa error duplikat UNIQUE KEY MySQL.
+// isDuplicateEmailError memeriksa error UNIQUE constraint PostgreSQL.
 func isDuplicateEmailError(err error) bool {
-	var mysqlErr *mysql.MySQLError
+	var pqErr *pq.Error
 
-	if errors.As(err, &mysqlErr) {
-		return mysqlErr.Number == 1062
+	if errors.As(err, &pqErr) {
+		return pqErr.Code == "23505"
 	}
 
 	return false

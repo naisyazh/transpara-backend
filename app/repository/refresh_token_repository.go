@@ -1,3 +1,4 @@
+
 package repository
 
 import (
@@ -20,11 +21,15 @@ func NewRefreshTokenRepository(db *sql.DB) model.RefreshTokenRepository {
 
 // Save menyimpan refresh token baru ke database.
 func (r *refreshTokenRepository) Save(userID uint64, token string, expiredAt time.Time) error {
-	query := `INSERT INTO refresh_tokens (user_id, token, expired_at) VALUES (?, ?, ?)`
+	query := `
+		INSERT INTO refresh_tokens (user_id, token, expired_at)
+		VALUES ($1, $2, $3)`
+
 	_, err := r.db.Exec(query, userID, token, expiredAt)
 	if err != nil {
 		return fmt.Errorf("gagal menyimpan refresh token: %w", err)
 	}
+
 	return nil
 }
 
@@ -33,10 +38,11 @@ func (r *refreshTokenRepository) FindByToken(token string) (*model.RefreshToken,
 	query := `
 		SELECT id, user_id, token, expired_at, is_used, created_at
 		FROM refresh_tokens
-		WHERE token = ?
+		WHERE token = $1
 		LIMIT 1`
 
 	rt := &model.RefreshToken{}
+
 	err := r.db.QueryRow(query, token).Scan(
 		&rt.ID,
 		&rt.UserID,
@@ -45,6 +51,7 @@ func (r *refreshTokenRepository) FindByToken(token string) (*model.RefreshToken,
 		&rt.IsUsed,
 		&rt.CreatedAt,
 	)
+
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, errors.New("refresh token tidak ditemukan")
@@ -57,21 +64,27 @@ func (r *refreshTokenRepository) FindByToken(token string) (*model.RefreshToken,
 
 // MarkUsed menandai refresh token sebagai sudah dipakai.
 func (r *refreshTokenRepository) MarkUsed(id uint64) error {
-	query := `UPDATE refresh_tokens SET is_used = 1 WHERE id = ?`
+	query := `
+		UPDATE refresh_tokens
+		SET is_used = TRUE
+		WHERE id = $1`
+
 	_, err := r.db.Exec(query, id)
 	if err != nil {
 		return fmt.Errorf("gagal memperbarui status refresh token: %w", err)
 	}
+
 	return nil
 }
 
 // DeleteByUserID menghapus semua refresh token milik user.
-// Dipanggil saat logout agar semua sesi aktif diakhiri.
 func (r *refreshTokenRepository) DeleteByUserID(userID uint64) error {
-	query := `DELETE FROM refresh_tokens WHERE user_id = ?`
+	query := `DELETE FROM refresh_tokens WHERE user_id = $1`
+
 	_, err := r.db.Exec(query, userID)
 	if err != nil {
 		return fmt.Errorf("gagal menghapus refresh token: %w", err)
 	}
+
 	return nil
 }
