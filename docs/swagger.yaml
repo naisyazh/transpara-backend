@@ -91,6 +91,13 @@ definitions:
     - transaction_date
     - type
     type: object
+  model.ForgotPasswordRequest:
+    properties:
+      email:
+        type: string
+    required:
+    - email
+    type: object
   model.LoginRequest:
     properties:
       email:
@@ -100,6 +107,13 @@ definitions:
     required:
     - email
     - password
+    type: object
+  model.RefreshTokenRequest:
+    properties:
+      refresh_token:
+        type: string
+    required:
+    - refresh_token
     type: object
   model.RegisterRequest:
     properties:
@@ -123,6 +137,20 @@ definitions:
         type: string
     required:
     - email
+    type: object
+  model.ResetPasswordRequest:
+    properties:
+      email:
+        type: string
+      new_password:
+        minLength: 8
+        type: string
+      otp:
+        type: string
+    required:
+    - email
+    - new_password
+    - otp
     type: object
   model.UpdateProfileRequest:
     properties:
@@ -160,10 +188,8 @@ definitions:
 host: localhost:8080
 info:
   contact: {}
-  description: |-
-    API Documentation for Transpara Backend.
-    Backend untuk sistem pengelolaan anggaran, voting, dan transaksi keuangan.
-  title: Transpara Backend API
+  description: API Documentation for Transpara Backend
+  title: Transpara API
   version: "1.0"
 paths:
   /auth/change-password:
@@ -199,6 +225,34 @@ paths:
       security:
       - BearerAuth: []
       summary: Ganti password
+      tags:
+      - Authentication
+  /auth/forgot-password:
+    post:
+      consumes:
+      - application/json
+      description: Mengirim kode OTP reset password ke email pengguna yang terdaftar.
+      parameters:
+      - description: Email pengguna
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.ForgotPasswordRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Permintaan reset password berhasil diproses
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Permintaan tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Meminta OTP reset password
       tags:
       - Authentication
   /auth/login:
@@ -315,6 +369,40 @@ paths:
       summary: Perbarui profil user
       tags:
       - Authentication
+  /auth/refresh:
+    post:
+      consumes:
+      - application/json
+      description: Memperbarui access token menggunakan refresh token yang masih valid.
+        Refresh token lama akan diganti dengan token baru.
+      parameters:
+      - description: Data refresh token
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.RefreshTokenRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Token berhasil diperbarui
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Format request tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Refresh token tidak valid atau kadaluarsa
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Refresh access token
+      tags:
+      - Authentication
   /auth/register:
     post:
       consumes:
@@ -369,6 +457,35 @@ paths:
             additionalProperties: true
             type: object
       summary: Kirim ulang OTP
+      tags:
+      - Authentication
+  /auth/reset-password:
+    post:
+      consumes:
+      - application/json
+      description: Memperbarui password menggunakan OTP reset password yang dikirim
+        ke email.
+      parameters:
+      - description: Email, OTP, dan password baru
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/model.ResetPasswordRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Password berhasil direset
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: OTP atau data tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Reset password
       tags:
       - Authentication
   /auth/verify-otp:
@@ -751,6 +868,108 @@ paths:
       summary: Berikan suara pada pengajuan dana
       tags:
       - Expense Request & Voting
+  /notifications:
+    get:
+      description: Mengambil semua notifikasi milik pengguna yang sedang login.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Daftar notifikasi berhasil diambil
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Ambil daftar notifikasi
+      tags:
+      - Notification
+  /notifications/{id}/read:
+    patch:
+      description: Menandai satu notifikasi milik pengguna yang sedang login sebagai
+        sudah dibaca.
+      parameters:
+      - description: ID notifikasi
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Notifikasi berhasil ditandai dibaca
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: ID notifikasi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Notifikasi tidak ditemukan
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Tandai notifikasi sudah dibaca
+      tags:
+      - Notification
+  /notifications/read-all:
+    patch:
+      description: Menandai seluruh notifikasi milik pengguna yang sedang login sebagai
+        sudah dibaca.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Semua notifikasi berhasil ditandai dibaca
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Tandai semua notifikasi sudah dibaca
+      tags:
+      - Notification
+  /notifications/unread-count:
+    get:
+      description: Menghitung jumlah notifikasi yang belum dibaca oleh pengguna.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Jumlah notifikasi berhasil diambil
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Sesi tidak valid
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Hitung notifikasi belum dibaca
+      tags:
+      - Notification
   /transactions:
     get:
       description: Mengambil daftar transaksi keuangan dengan filter opsional berdasarkan
@@ -897,7 +1116,6 @@ paths:
       - Transaction
 securityDefinitions:
   BearerAuth:
-    description: 'Masukkan token dengan format: Bearer <token>'
     in: header
     name: Authorization
     type: apiKey
