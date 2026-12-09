@@ -31,7 +31,7 @@ func RequireRole(db *sql.DB, allowedRoles ...string) fiber.Handler {
 		}
 
 		var role string
-		err := db.QueryRow(`SELECT role FROM users WHERE id = ?`, userID).Scan(&role)
+		err := db.QueryRow(`SELECT role FROM users WHERE id = $1`, userID).Scan(&role)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
