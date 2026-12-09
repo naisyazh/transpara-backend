@@ -1,3 +1,4 @@
+
 package main
 
 import (
@@ -161,7 +162,7 @@ func main() {
 	app.Get("/swagger/*", swagger.HandlerDefault)
 
 	// 11. Setup Routes
-	route.SetupRoutes(app, authRoute, jwtHelper)
+	route.SetupRoutes(app, authRoute, jwtHelper, tokenBlacklistRepo)
 
 	route.SetupBudgetRoutes(
 		app,

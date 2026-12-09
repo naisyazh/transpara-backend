@@ -363,12 +363,8 @@ func (d *AuthRoute) ForgotPassword(c *fiber.Ctx) error {
 		})
 	}
 
-	if err := d.authService.ForgotPassword(&req); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"success": false,
-			"message": err.Error(),
-		})
-	}
+	// Respons dibuat umum agar tidak membocorkan apakah email terdaftar.
+	_ = d.authService.ForgotPassword(&req)
 
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"success": true,

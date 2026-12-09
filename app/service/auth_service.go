@@ -29,7 +29,6 @@ type AuthService interface {
 	Logout(tokenString string) error
 	RefreshToken(req *model.RefreshTokenRequest) (*model.TokenPairResponse, error)
 
-	// Forgot Password dan Reset Password
 	ForgotPassword(req *model.ForgotPasswordRequest) error
 	ResetPassword(req *model.ResetPasswordRequest) error
 }
@@ -480,10 +479,8 @@ func (uc *authService) ResetPassword(req *model.ResetPasswordRequest) error {
 		return errors.New("password berhasil diperbarui, tetapi gagal menonaktifkan OTP")
 	}
 
-	// Hapus refresh token lama agar sesi lama tidak tetap aktif.
-	// Penghapusan ini bergantung pada dukungan method repository.
-	// Tidak dilakukan di sini karena interface RefreshTokenRepository
-	// yang tersedia belum diketahui memiliki method penghapusan massal.
+	// Refresh token lama belum dihapus karena method penghapusan
+	// massal belum dipastikan tersedia pada repository.
 
 	return nil
 }
