@@ -7,7 +7,6 @@ import (
 )
 
 // AuthRoute menerima semua request HTTP untuk modul autentikasi.
-// Tidak ada business logic di sini — semua diteruskan ke use case.
 type AuthRoute struct {
 	authService service.AuthService
 }
@@ -305,8 +304,17 @@ func (d *AuthRoute) Logout(c *fiber.Ctx) error {
 	})
 }
 
-// RefreshToken — POST /api/v1/auth/refresh
-// Memperbarui access token menggunakan refresh token yang masih valid
+// RefreshToken godoc
+// @Summary Refresh access token
+// @Description Memperbarui access token menggunakan refresh token yang masih valid. Refresh token lama akan diganti dengan token baru.
+// @Tags Authentication
+// @Accept json
+// @Produce json
+// @Param request body model.RefreshTokenRequest true "Data refresh token"
+// @Success 200 {object} map[string]interface{} "Token berhasil diperbarui"
+// @Failure 400 {object} map[string]interface{} "Format request tidak valid"
+// @Failure 401 {object} map[string]interface{} "Refresh token tidak valid atau kadaluarsa"
+// @Router /auth/refresh [post]
 func (d *AuthRoute) RefreshToken(c *fiber.Ctx) error {
 	var req model.RefreshTokenRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -328,5 +336,79 @@ func (d *AuthRoute) RefreshToken(c *fiber.Ctx) error {
 		"success": true,
 		"message": "Token berhasil diperbarui",
 		"data":    result,
+	})
+}
+
+// ============================================================
+// FORGOT PASSWORD
+// ============================================================
+
+// ForgotPassword godoc
+// @Summary Meminta OTP reset password
+// @Description Mengirim kode OTP reset password ke email pengguna yang terdaftar.
+// @Tags Authentication
+// @Accept json
+// @Produce json
+// @Param request body model.ForgotPasswordRequest true "Email pengguna"
+// @Success 200 {object} map[string]interface{} "Permintaan reset password berhasil diproses"
+// @Failure 400 {object} map[string]interface{} "Permintaan tidak valid"
+// @Router /auth/forgot-password [post]
+func (d *AuthRoute) ForgotPassword(c *fiber.Ctx) error {
+	var req model.ForgotPasswordRequest
+
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": "Format request tidak valid, pastikan body berupa JSON",
+		})
+	}
+
+	if err := d.authService.ForgotPassword(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": err.Error(),
+		})
+	}
+
+	return c.Status(fiber.StatusOK).JSON(fiber.Map{
+		"success": true,
+		"message": "Jika email terdaftar, instruksi reset password akan dikirim ke email Anda",
+	})
+}
+
+// ============================================================
+// RESET PASSWORD
+// ============================================================
+
+// ResetPassword godoc
+// @Summary Reset password
+// @Description Memperbarui password menggunakan OTP reset password yang dikirim ke email.
+// @Tags Authentication
+// @Accept json
+// @Produce json
+// @Param request body model.ResetPasswordRequest true "Email, OTP, dan password baru"
+// @Success 200 {object} map[string]interface{} "Password berhasil direset"
+// @Failure 400 {object} map[string]interface{} "OTP atau data tidak valid"
+// @Router /auth/reset-password [post]
+func (d *AuthRoute) ResetPassword(c *fiber.Ctx) error {
+	var req model.ResetPasswordRequest
+
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": "Format request tidak valid, pastikan body berupa JSON",
+		})
+	}
+
+	if err := d.authService.ResetPassword(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"success": false,
+			"message": err.Error(),
+		})
+	}
+
+	return c.Status(fiber.StatusOK).JSON(fiber.Map{
+		"success": true,
+		"message": "Password berhasil direset. Silakan login menggunakan password baru.",
 	})
 }

@@ -325,3 +325,51 @@ func (s *EmailService) SendNotification(toEmail, subject, htmlBody string) error
 	log.Printf("[SMTP] notifikasi berhasil dikirim ke %s", toEmail)
 	return nil
 }
+
+func (s *EmailService) SendPasswordResetOTP(toEmail, toName, otpCode string) error {
+	if s.cfg.SMTPUsername == "" || s.cfg.SMTPPassword == "" {
+		return errors.New("konfigurasi SMTP belum lengkap")
+	}
+
+	body := fmt.Sprintf(`
+		<html>
+		<body style="font-family:Arial,sans-serif">
+			<h2>%s</h2>
+			<p>Halo <b>%s</b>,</p>
+			<p>Kami menerima permintaan untuk mengatur ulang password akun Anda.</p>
+			<h1 style="letter-spacing:8px">%s</h1>
+			<p>Kode OTP berlaku selama 5 menit dan hanya dapat digunakan satu kali.</p>
+			<p>Jika Anda tidak meminta reset password, abaikan email ini.</p>
+			<p>Jangan bagikan kode OTP kepada siapa pun.</p>
+		</body>
+		</html>
+	`, template.HTMLEscapeString(s.cfg.AppName),
+		template.HTMLEscapeString(toName),
+		template.HTMLEscapeString(otpCode))
+
+	from := fmt.Sprintf("%s <%s>", s.cfg.SMTPSenderName, s.cfg.SMTPUsername)
+	subject := fmt.Sprintf("Reset Password - %s", s.cfg.AppName)
+	message := buildEmailMessage(from, toEmail, subject, body)
+
+	auth := smtp.PlainAuth(
+		"",
+		s.cfg.SMTPUsername,
+		s.cfg.SMTPPassword,
+		s.cfg.SMTPHost,
+	)
+
+	addr := fmt.Sprintf("%s:%d", s.cfg.SMTPHost, s.cfg.SMTPPort)
+
+	if err := smtp.SendMail(
+		addr,
+		auth,
+		s.cfg.SMTPUsername,
+		[]string{toEmail},
+		[]byte(message),
+	); err != nil {
+		log.Printf("[SMTP] gagal mengirim OTP reset password ke %s: %v", toEmail, err)
+		return fmt.Errorf("gagal mengirim email reset password: %w", err)
+	}
+
+	return nil
+}
