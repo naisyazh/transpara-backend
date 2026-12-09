@@ -1,4 +1,3 @@
-
 package route
 
 import (
@@ -16,12 +15,12 @@ import (
 //   - SetupTransactionRoutes
 func SetupRoutes(app *fiber.App, authHandler *AuthRoute, jwtHelper *helper.JWTHelper) {
 
-	// ── Swagger Documentation ────────────────────────────────────
+	// Swagger Documentation
 	app.Get("/swagger/*", swagger.HandlerDefault)
 
 	api := app.Group("/api/v1")
 
-	// ── Health Check ─────────────────────────────────────────────
+	// Health Check
 	api.Get("/health", func(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusOK).JSON(fiber.Map{
 			"success": true,
@@ -29,7 +28,7 @@ func SetupRoutes(app *fiber.App, authHandler *AuthRoute, jwtHelper *helper.JWTHe
 		})
 	})
 
-	// ── Modul Autentikasi — Public ────────────────────────────────
+	// Modul Autentikasi - Public
 	auth := api.Group("/auth")
 
 	auth.Post("/register", authHandler.Register)
@@ -37,7 +36,11 @@ func SetupRoutes(app *fiber.App, authHandler *AuthRoute, jwtHelper *helper.JWTHe
 	auth.Post("/resend-otp", authHandler.ResendOTP)
 	auth.Post("/login", authHandler.Login)
 
-	// ── Endpoint yang dilindungi JWT ─────────────────────────────
+	// Forgot Password dan Reset Password - Public
+	auth.Post("/forgot-password", authHandler.ForgotPassword)
+	auth.Post("/reset-password", authHandler.ResetPassword)
+
+	// Endpoint yang dilindungi JWT
 	auth.Get("/me", middleware.RequireAuth(jwtHelper), func(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusOK).JSON(fiber.Map{
 			"success": true,
@@ -50,14 +53,14 @@ func SetupRoutes(app *fiber.App, authHandler *AuthRoute, jwtHelper *helper.JWTHe
 		})
 	})
 
-	// ── Endpoint Profil ──────────────────────────────────────────
+	// Endpoint Profil
 	auth.Get("/profile", middleware.RequireAuth(jwtHelper), authHandler.GetProfile)
 	auth.Put("/profile", middleware.RequireAuth(jwtHelper), authHandler.UpdateProfile)
 	auth.Put("/change-password", middleware.RequireAuth(jwtHelper), authHandler.ChangePassword)
 
-	// ── Logout ───────────────────────────────────────────────────
+	// Logout
 	auth.Post("/logout", middleware.RequireAuth(jwtHelper), authHandler.Logout)
 
-	// ── Refresh Token ─────────────────────────────────────────────
+	// Refresh Token
 	auth.Post("/refresh", authHandler.RefreshToken)
 }
