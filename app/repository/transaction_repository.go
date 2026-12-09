@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/go-sql-driver/mysql"
+	"github.com/lib/pq"
 	"github.com/transpara/backend/app/model"
 )
 
@@ -13,12 +13,10 @@ type transactionRepository struct {
 	db *sql.DB
 }
 
-// NewTransactionRepository membuat instance transactionRepository baru.
 func NewTransactionRepository(db *sql.DB) model.TransactionRepository {
 	return &transactionRepository{db: db}
 }
 
-// transactionSelect mengambil kolom transaksi plus nama kategori (JOIN).
 const transactionSelect = `
 	SELECT t.id, t.category_id, c.name, t.created_by, t.expense_request_id,
 	       t.type, t.amount, t.description, t.transaction_date,
@@ -30,7 +28,7 @@ const dateLayout = "2006-01-02"
 
 func scanTransaction(s rowScanner) (*model.Transaction, error) {
 	t := &model.Transaction{}
-	var expenseRequestID sql.NullInt64 // NULL untuk pemasukan
+	var expenseRequestID sql.NullInt64
 
 	err := s.Scan(
 		&t.ID, &t.CategoryID, &t.CategoryName, &t.CreatedBy, &expenseRequestID,
@@ -40,27 +38,36 @@ func scanTransaction(s rowScanner) (*model.Transaction, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if expenseRequestID.Valid {
 		id := uint64(expenseRequestID.Int64)
 		t.ExpenseRequestID = &id
 	}
+
 	return t, nil
 }
 
 // Create menyimpan transaksi baru.
-//
-// Pencairan ganda dijaga UNIQUE KEY uq_tx_expense_request di database:
-// jika dua request mencairkan pengajuan yang sama bersamaan, hanya satu
-// yang lolos dan satunya menerima ErrAlreadyDisbursed. Karena itu tidak
-// perlu transaksi atau penguncian baris tambahan di sini.
 func (r *transactionRepository) Create(t *model.Transaction) (*model.Transaction, error) {
-	result, err := r.db.Exec(`
+	query := `
 		INSERT INTO transactions
 			(category_id, created_by, expense_request_id, type, amount, description, transaction_date)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		t.CategoryID, t.CreatedBy, t.ExpenseRequestID, t.Type, t.Amount,
-		t.Description, t.TransactionDate.Format(dateLayout),
-	)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		RETURNING id`
+
+	var newID uint64
+
+	err := r.db.QueryRow(
+		query,
+		t.CategoryID,
+		t.CreatedBy,
+		t.ExpenseRequestID,
+		t.Type,
+		t.Amount,
+		t.Description,
+		t.TransactionDate.Format(dateLayout),
+	).Scan(&newID)
+
 	if err != nil {
 		if isDuplicateKeyError(err) {
 			return nil, model.ErrAlreadyDisbursed
@@ -68,48 +75,48 @@ func (r *transactionRepository) Create(t *model.Transaction) (*model.Transaction
 		return nil, fmt.Errorf("gagal menyimpan transaksi: %w", err)
 	}
 
-	lastID, err := result.LastInsertId()
-	if err != nil {
-		return nil, fmt.Errorf("gagal mengambil ID transaksi baru: %w", err)
-	}
-
-	return r.FindByID(uint64(lastID))
+	return r.FindByID(newID)
 }
 
 // FindByID mencari transaksi berdasarkan ID.
 func (r *transactionRepository) FindByID(id uint64) (*model.Transaction, error) {
-	t, err := scanTransaction(r.db.QueryRow(transactionSelect+` WHERE t.id = ? LIMIT 1`, id))
+	query := transactionSelect + ` WHERE t.id = $1 LIMIT 1`
+
+	t, err := scanTransaction(r.db.QueryRow(query, id))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, model.ErrTransactionNotFound
 		}
 		return nil, fmt.Errorf("gagal mencari transaksi: %w", err)
 	}
+
 	return t, nil
 }
 
-// FindAll mengembalikan daftar transaksi, terbaru di atas.
-// Setiap field filter yang terisi menambah satu kondisi WHERE.
+// FindAll mengembalikan daftar transaksi berdasarkan filter.
 func (r *transactionRepository) FindAll(filter model.TransactionFilter) ([]model.Transaction, error) {
 	query := transactionSelect
 	conditions := []string{}
 	args := []any{}
 
 	if filter.Type != "" {
-		conditions = append(conditions, `t.type = ?`)
 		args = append(args, filter.Type)
+		conditions = append(conditions, fmt.Sprintf("t.type = $%d", len(args)))
 	}
+
 	if filter.CategoryID != 0 {
-		conditions = append(conditions, `t.category_id = ?`)
 		args = append(args, filter.CategoryID)
+		conditions = append(conditions, fmt.Sprintf("t.category_id = $%d", len(args)))
 	}
+
 	if filter.From != nil {
-		conditions = append(conditions, `t.transaction_date >= ?`)
 		args = append(args, filter.From.Format(dateLayout))
+		conditions = append(conditions, fmt.Sprintf("t.transaction_date >= $%d", len(args)))
 	}
+
 	if filter.To != nil {
-		conditions = append(conditions, `t.transaction_date <= ?`)
 		args = append(args, filter.To.Format(dateLayout))
+		conditions = append(conditions, fmt.Sprintf("t.transaction_date <= $%d", len(args)))
 	}
 
 	for i, cond := range conditions {
@@ -119,6 +126,7 @@ func (r *transactionRepository) FindAll(filter model.TransactionFilter) ([]model
 			query += ` AND ` + cond
 		}
 	}
+
 	query += ` ORDER BY t.transaction_date DESC, t.id DESC`
 
 	rows, err := r.db.Query(query, args...)
@@ -127,7 +135,8 @@ func (r *transactionRepository) FindAll(filter model.TransactionFilter) ([]model
 	}
 	defer rows.Close()
 
-	list := make([]model.Transaction, 0) // supaya JSON jadi [] bukan null
+	list := make([]model.Transaction, 0)
+
 	for rows.Next() {
 		t, err := scanTransaction(rows)
 		if err != nil {
@@ -135,34 +144,42 @@ func (r *transactionRepository) FindAll(filter model.TransactionFilter) ([]model
 		}
 		list = append(list, *t)
 	}
+
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("gagal membaca daftar transaksi: %w", err)
 	}
+
 	return list, nil
 }
 
-// GetSummary menghitung total pemasukan, total pengeluaran, dan saldo
-// langsung di database supaya tidak ada selisih pembulatan float di Go.
+// GetSummary menghitung total pemasukan, pengeluaran, dan saldo.
 func (r *transactionRepository) GetSummary() (*model.BalanceSummary, error) {
 	query := `
 		SELECT
-			COALESCE(SUM(CASE WHEN type = 'income'  THEN amount END), 0),
+			COALESCE(SUM(CASE WHEN type = 'income' THEN amount END), 0),
 			COALESCE(SUM(CASE WHEN type = 'expense' THEN amount END), 0),
 			COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE -amount END), 0)
 		FROM transactions`
 
 	s := &model.BalanceSummary{}
-	if err := r.db.QueryRow(query).Scan(&s.TotalIncome, &s.TotalExpense, &s.Balance); err != nil {
+
+	err := r.db.QueryRow(query).Scan(
+		&s.TotalIncome,
+		&s.TotalExpense,
+		&s.Balance,
+	)
+	if err != nil {
 		return nil, fmt.Errorf("gagal menghitung saldo: %w", err)
 	}
+
 	return s, nil
 }
 
-// isDuplicateKeyError memeriksa error duplikat UNIQUE KEY MySQL/MariaDB (kode 1062).
+// isDuplicateKeyError memeriksa error UNIQUE constraint PostgreSQL.
 func isDuplicateKeyError(err error) bool {
-	var mysqlErr *mysql.MySQLError
-	if errors.As(err, &mysqlErr) {
-		return mysqlErr.Number == 1062
+	var pqErr *pq.Error
+	if errors.As(err, &pqErr) {
+		return pqErr.Code == "23505"
 	}
 	return false
 }

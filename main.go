@@ -34,7 +34,7 @@ func main() {
 	cfg := config.Load()
 
 	// 2. Koneksi Database
-	db := database.NewMySQLConnection(cfg)
+	db := database.NewPostgresConnection(cfg)
 	defer db.Close()
 
 	// 3. JWT Helper

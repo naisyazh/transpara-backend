@@ -61,7 +61,7 @@ type ExpenseRequestRepository interface {
 	HasVoted(requestID, userID uint64) (bool, error)
 
 	// CountVotingMembers menghitung total anggota yang berhak vote
-	// (user dengan is_verified = 1, bendahara ikut dihitung).
+	// (user dengan is_verified = TRUE, bendahara ikut dihitung).
 	CountVotingMembers() (int, error)
 
 	// CastVote menyimpan suara dalam SATU transaksi: kunci baris pengajuan,

@@ -47,10 +47,10 @@ func Load() *Config {
 		AppPort: getEnv("APP_PORT", "8080"),
 		AppName: getEnv("APP_NAME", "Transpara API"),
 
-		// Database
+		// Database PostgreSQL
 		DBHost: getEnv("DB_HOST", "localhost"),
-		DBPort: getEnv("DB_PORT", "3306"),
-		DBUser: getEnv("DB_USER", "root"),
+		DBPort: getEnv("DB_PORT", "5432"),
+		DBUser: getEnv("DB_USER", "postgres"),
 		DBPass: getEnv("DB_PASS", ""),
 		DBName: getEnv("DB_NAME", "transpara"),
 

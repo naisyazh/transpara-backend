@@ -15,8 +15,7 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-// queryRower dipakai bersama oleh *sql.DB dan *sql.Tx,
-// supaya satu fungsi query bisa jalan di dalam maupun di luar transaksi.
+// queryRower dipakai bersama oleh *sql.DB dan *sql.Tx.
 type queryRower interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
@@ -25,7 +24,7 @@ type budgetRepository struct {
 	db *sql.DB
 }
 
-// NewBudgetRepository membuat instance budgetRepository baru (dependency injection).
+// NewBudgetRepository membuat instance budgetRepository baru.
 func NewBudgetRepository(db *sql.DB) model.BudgetRepository {
 	return &budgetRepository{db: db}
 }
@@ -34,56 +33,83 @@ const budgetColumns = `id, name, description, max_amount, start_date, end_date, 
 
 func scanBudget(s rowScanner) (*model.Budget, error) {
 	b := &model.Budget{}
-	var description sql.NullString // kolom description boleh NULL
+	var description sql.NullString
 
 	err := s.Scan(
-		&b.ID, &b.Name, &description, &b.MaxAmount,
-		&b.StartDate, &b.EndDate, &b.CreatedBy, &b.CreatedAt, &b.UpdatedAt,
+		&b.ID,
+		&b.Name,
+		&description,
+		&b.MaxAmount,
+		&b.StartDate,
+		&b.EndDate,
+		&b.CreatedBy,
+		&b.CreatedAt,
+		&b.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
+
 	b.Description = description.String
 	return b, nil
 }
 
 func toNullString(s string) sql.NullString {
-	return sql.NullString{String: s, Valid: s != ""}
+	return sql.NullString{
+		String: s,
+		Valid:  s != "",
+	}
 }
 
 // Create menyimpan pos anggaran baru.
 func (r *budgetRepository) Create(b *model.Budget) (*model.Budget, error) {
 	query := `
-		INSERT INTO budgets (name, description, max_amount, start_date, end_date, created_by)
-		VALUES (?, ?, ?, ?, ?, ?)`
+		INSERT INTO budgets (
+			name, description, max_amount,
+			start_date, end_date, created_by
+		)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		RETURNING id`
 
-	result, err := r.db.Exec(query,
-		b.Name, toNullString(b.Description), b.MaxAmount,
-		b.StartDate.Format(sqlDateLayout), b.EndDate.Format(sqlDateLayout), b.CreatedBy,
-	)
+	err := r.db.QueryRow(
+		query,
+		b.Name,
+		toNullString(b.Description),
+		b.MaxAmount,
+		b.StartDate.Format(sqlDateLayout),
+		b.EndDate.Format(sqlDateLayout),
+		b.CreatedBy,
+	).Scan(&b.ID)
+
 	if err != nil {
 		return nil, fmt.Errorf("gagal menyimpan pos anggaran: %w", err)
 	}
 
-	lastID, err := result.LastInsertId()
-	if err != nil {
-		return nil, fmt.Errorf("gagal mengambil ID pos anggaran baru: %w", err)
-	}
-
-	return r.FindByID(uint64(lastID))
+	return r.FindByID(b.ID)
 }
 
-// Update mengubah data pos anggaran. Keberadaan pos dicek oleh service.
+// Update mengubah data pos anggaran.
 func (r *budgetRepository) Update(b *model.Budget) (*model.Budget, error) {
 	query := `
 		UPDATE budgets
-		SET name = ?, description = ?, max_amount = ?, start_date = ?, end_date = ?
-		WHERE id = ?`
+		SET name = $1,
+			description = $2,
+			max_amount = $3,
+			start_date = $4,
+			end_date = $5,
+			updated_at = CURRENT_TIMESTAMP
+		WHERE id = $6`
 
-	_, err := r.db.Exec(query,
-		b.Name, toNullString(b.Description), b.MaxAmount,
-		b.StartDate.Format(sqlDateLayout), b.EndDate.Format(sqlDateLayout), b.ID,
+	_, err := r.db.Exec(
+		query,
+		b.Name,
+		toNullString(b.Description),
+		b.MaxAmount,
+		b.StartDate.Format(sqlDateLayout),
+		b.EndDate.Format(sqlDateLayout),
+		b.ID,
 	)
+
 	if err != nil {
 		return nil, fmt.Errorf("gagal memperbarui pos anggaran: %w", err)
 	}
@@ -93,7 +119,11 @@ func (r *budgetRepository) Update(b *model.Budget) (*model.Budget, error) {
 
 // FindByID mencari pos anggaran berdasarkan ID.
 func (r *budgetRepository) FindByID(id uint64) (*model.Budget, error) {
-	query := `SELECT ` + budgetColumns + ` FROM budgets WHERE id = ? LIMIT 1`
+	query := `
+		SELECT ` + budgetColumns + `
+		FROM budgets
+		WHERE id = $1
+		LIMIT 1`
 
 	b, err := scanBudget(r.db.QueryRow(query, id))
 	if err != nil {
@@ -102,12 +132,16 @@ func (r *budgetRepository) FindByID(id uint64) (*model.Budget, error) {
 		}
 		return nil, fmt.Errorf("gagal mencari pos anggaran: %w", err)
 	}
+
 	return b, nil
 }
 
-// FindAll mengembalikan semua pos anggaran, periode terbaru di atas.
+// FindAll mengembalikan semua pos anggaran.
 func (r *budgetRepository) FindAll() ([]model.Budget, error) {
-	query := `SELECT ` + budgetColumns + ` FROM budgets ORDER BY start_date DESC, id DESC`
+	query := `
+		SELECT ` + budgetColumns + `
+		FROM budgets
+		ORDER BY start_date DESC, id DESC`
 
 	rows, err := r.db.Query(query)
 	if err != nil {
@@ -115,7 +149,8 @@ func (r *budgetRepository) FindAll() ([]model.Budget, error) {
 	}
 	defer rows.Close()
 
-	budgets := make([]model.Budget, 0) // supaya JSON jadi [] bukan null
+	budgets := make([]model.Budget, 0)
+
 	for rows.Next() {
 		b, err := scanBudget(rows)
 		if err != nil {
@@ -123,9 +158,11 @@ func (r *budgetRepository) FindAll() ([]model.Budget, error) {
 		}
 		budgets = append(budgets, *b)
 	}
+
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("gagal membaca daftar pos anggaran: %w", err)
 	}
+
 	return budgets, nil
 }
 
@@ -134,8 +171,7 @@ func (r *budgetRepository) GetRemainingAmount(budgetID uint64) (float64, error) 
 	return remainingAmount(r.db, budgetID)
 }
 
-// remainingAmount = max_amount - total pengajuan pending dan approved.
-// Menerima queryRower agar bisa dipakai di dalam transaksi (lihat ExpenseRequest Create).
+// remainingAmount menghitung max_amount dikurangi total pengajuan pending dan approved.
 func remainingAmount(q queryRower, budgetID uint64) (float64, error) {
 	query := `
 		SELECT b.max_amount - COALESCE((
@@ -145,14 +181,16 @@ func remainingAmount(q queryRower, budgetID uint64) (float64, error) {
 			  AND er.status IN ('pending', 'approved')
 		), 0)
 		FROM budgets b
-		WHERE b.id = ?`
+		WHERE b.id = $1`
 
 	var remaining float64
+
 	if err := q.QueryRow(query, budgetID).Scan(&remaining); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, model.ErrBudgetNotFound
 		}
 		return 0, fmt.Errorf("gagal menghitung sisa dana: %w", err)
 	}
+
 	return remaining, nil
 }

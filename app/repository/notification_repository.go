@@ -30,10 +30,10 @@ func (r *notificationRepository) Create(notification *model.Notification) error 
 			related_id,
 			is_read
 		)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`
+		VALUES ($1, $2, $3, $4, $5, $6)
+		RETURNING id`
 
-	result, err := r.db.Exec(
+	err := r.db.QueryRow(
 		query,
 		notification.UserID,
 		notification.Title,
@@ -41,17 +41,11 @@ func (r *notificationRepository) Create(notification *model.Notification) error 
 		notification.NotificationType,
 		notification.RelatedID,
 		notification.IsRead,
-	)
+	).Scan(&notification.ID)
+
 	if err != nil {
 		return fmt.Errorf("gagal menyimpan notifikasi: %w", err)
 	}
-
-	id, err := result.LastInsertId()
-	if err != nil {
-		return fmt.Errorf("gagal mengambil ID notifikasi: %w", err)
-	}
-
-	notification.ID = uint64(id)
 
 	return nil
 }
@@ -69,9 +63,8 @@ func (r *notificationRepository) FindByUserID(userID uint64) ([]model.Notificati
 			is_read,
 			created_at
 		FROM notifications
-		WHERE user_id = ?
-		ORDER BY created_at DESC
-	`
+		WHERE user_id = $1
+		ORDER BY created_at DESC`
 
 	rows, err := r.db.Query(query, userID)
 	if err != nil {
@@ -113,8 +106,7 @@ func (r *notificationRepository) CountUnread(userID uint64) (int, error) {
 	query := `
 		SELECT COUNT(*)
 		FROM notifications
-		WHERE user_id = ? AND is_read = FALSE
-	`
+		WHERE user_id = $1 AND is_read = FALSE`
 
 	var count int
 
@@ -131,8 +123,7 @@ func (r *notificationRepository) MarkAsRead(id, userID uint64) error {
 	query := `
 		UPDATE notifications
 		SET is_read = TRUE
-		WHERE id = ? AND user_id = ?
-	`
+		WHERE id = $1 AND user_id = $2`
 
 	result, err := r.db.Exec(query, id, userID)
 	if err != nil {
@@ -148,7 +139,7 @@ func (r *notificationRepository) MarkAsRead(id, userID uint64) error {
 		var exists int
 
 		err := r.db.QueryRow(
-			`SELECT COUNT(*) FROM notifications WHERE id = ? AND user_id = ?`,
+			`SELECT COUNT(*) FROM notifications WHERE id = $1 AND user_id = $2`,
 			id,
 			userID,
 		).Scan(&exists)
@@ -170,8 +161,7 @@ func (r *notificationRepository) MarkAllAsRead(userID uint64) error {
 	query := `
 		UPDATE notifications
 		SET is_read = TRUE
-		WHERE user_id = ? AND is_read = FALSE
-	`
+		WHERE user_id = $1 AND is_read = FALSE`
 
 	_, err := r.db.Exec(query, userID)
 	if err != nil {

@@ -1,24 +1,34 @@
+
 -- Migration: 003_create_otp_tokens_table.sql
--- Deskripsi : Membuat tabel otp_tokens untuk menyimpan OTP verifikasi
---
--- Catatan keamanan:
---   - Kolom otp_hash menyimpan HASH dari OTP, bukan OTP aslinya
---   - OTP asli hanya ada di response API (mode simulasi) dan tidak disimpan
---   - attempt_count membatasi percobaan verifikasi yang salah (maks 5x)
+-- Database: PostgreSQL
+-- Membuat tabel otp_tokens
 
 CREATE TABLE IF NOT EXISTS otp_tokens (
-    id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    user_id       BIGINT UNSIGNED NOT NULL,
-    otp_hash      VARCHAR(255)    NOT NULL              COMMENT 'bcrypt hash dari OTP 6 digit',
-    expires_at    DATETIME        NOT NULL              COMMENT 'waktu kadaluarsa OTP (5 menit)',
-    is_used       TINYINT(1)      NOT NULL DEFAULT 0    COMMENT '0 = belum dipakai, 1 = sudah dipakai',
-    attempt_count TINYINT         NOT NULL DEFAULT 0    COMMENT 'jumlah percobaan verifikasi yang salah',
-    created_at    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    id            BIGSERIAL PRIMARY KEY,
+    user_id       BIGINT NOT NULL,
+    otp_hash      VARCHAR(255) NOT NULL,
+    expires_at    TIMESTAMP NOT NULL,
+    is_used       BOOLEAN NOT NULL DEFAULT FALSE,
+    attempt_count SMALLINT NOT NULL DEFAULT 0,
+    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    PRIMARY KEY (id),
-    KEY idx_otp_user_id (user_id),
-    CONSTRAINT fk_otp_user FOREIGN KEY (user_id)
-        REFERENCES users (id) ON DELETE CASCADE
-) ENGINE=InnoDB
-  DEFAULT CHARSET=utf8mb4
-  COLLATE=utf8mb4_unicode_ci;
+    CONSTRAINT fk_otp_user
+        FOREIGN KEY (user_id)
+        REFERENCES users (id)
+        ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_otp_user_id
+ON otp_tokens (user_id);
+
+COMMENT ON COLUMN otp_tokens.otp_hash
+IS 'bcrypt hash dari OTP 6 digit';
+
+COMMENT ON COLUMN otp_tokens.expires_at
+IS 'Waktu kadaluarsa OTP (5 menit)';
+
+COMMENT ON COLUMN otp_tokens.is_used
+IS 'FALSE = belum dipakai, TRUE = sudah dipakai';
+
+COMMENT ON COLUMN otp_tokens.attempt_count
+IS 'Jumlah percobaan verifikasi yang salah';

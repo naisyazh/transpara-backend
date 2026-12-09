@@ -1,9 +1,10 @@
+
 -- Migration: 007_add_role_to_users.sql
--- Deskripsi : Menambahkan kolom role ke tabel users.
---             User baru otomatis berrole 'anggota'.
---             Role 'bendahara' hanya bisa disetel lewat database.
+-- Database: PostgreSQL
 
 ALTER TABLE users
-    ADD COLUMN role ENUM('anggota', 'bendahara') NOT NULL DEFAULT 'anggota'
-        COMMENT 'anggota = user biasa, bendahara = pengelola keuangan'
-        AFTER is_verified;
+ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'anggota';
+
+ALTER TABLE users
+ADD CONSTRAINT chk_users_role
+CHECK (role IN ('anggota', 'bendahara'));
