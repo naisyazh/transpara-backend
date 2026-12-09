@@ -1,3 +1,4 @@
+
 package main
 
 import (
@@ -85,7 +86,7 @@ func main() {
 	loginAttemptRepo := repository.NewLoginAttemptRepository(db)
 	tokenBlacklistRepo := repository.NewTokenBlacklistRepository(db)
 	refreshTokenRepo := repository.NewRefreshTokenRepository(db)
-	passwordResetRepo := repository.NewPasswordResetRepository(db)
+	passwordResetOTPRepo := repository.NewPasswordResetOTPRepository(db)
 
 	authService := service.NewAuthService(
 		userRepo,
@@ -93,12 +94,17 @@ func main() {
 		loginAttemptRepo,
 		tokenBlacklistRepo,
 		refreshTokenRepo,
-		passwordResetRepo,
+		passwordResetOTPRepo,
 		jwtHelper,
 		emailService,
 	)
 
 	authRoute := route.NewAuthRoute(authService)
+
+	// Modul Notifikasi
+	notificationRepo := repository.NewNotificationRepository(db)
+	notificationService := service.NewNotificationService(notificationRepo)
+	notificationRoute := route.NewNotificationRoute(notificationService)
 
 	// Modul Anggaran dan Voting
 	budgetRepo := repository.NewBudgetRepository(db)
@@ -174,6 +180,13 @@ func main() {
 		db,
 	)
 
+	// Route Notifikasi
+	route.SetupNotificationRoutes(
+		app,
+		notificationRoute,
+		jwtHelper,
+	)
+
 	// 12. Endpoint Tidak Ditemukan (404)
 	app.Use(func(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
@@ -195,7 +208,10 @@ func main() {
 	log.Println("  POST /api/v1/auth/verify-otp")
 	log.Println("  POST /api/v1/auth/resend-otp")
 	log.Println("  POST /api/v1/auth/login")
+	log.Println("  POST /api/v1/auth/forgot-password")
+	log.Println("  POST /api/v1/auth/reset-password")
 	log.Println("  POST /api/v1/auth/logout          [JWT required]")
+	log.Println("  POST /api/v1/auth/refresh")
 	log.Println("  GET  /api/v1/auth/me               [JWT required]")
 	log.Println("  GET  /api/v1/auth/profile          [JWT required]")
 	log.Println("  PUT  /api/v1/auth/profile          [JWT required]")
@@ -218,6 +234,12 @@ func main() {
 	log.Println("  GET  /api/v1/transactions/summary   [JWT]")
 	log.Println("  GET  /api/v1/transactions/:id       [JWT]")
 	log.Println("  POST /api/v1/transactions           [JWT, bendahara]")
+
+	log.Println("  GET   /api/v1/notifications                [JWT]")
+	log.Println("  GET   /api/v1/notifications/unread-count   [JWT]")
+	log.Println("  PATCH /api/v1/notifications/read-all      [JWT]")
+	log.Println("  PATCH /api/v1/notifications/:id/read      [JWT]")
+
 	log.Println("=========================================")
 
 	if err := app.Listen(":" + cfg.AppPort); err != nil {

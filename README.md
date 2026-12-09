@@ -1,6 +1,7 @@
+
 # Transpara — Sistem Manajemen Kas dan Transparansi Keuangan Kelompok
 
-Backend REST API menggunakan **Go (Golang)**, **MySQL/MariaDB**, **Clean Architecture**, **Background Job**, dan **Swagger**
+Backend REST API menggunakan **Go (Golang)**, **MySQL/MariaDB**, **Clean Architecture**, **Background Job**, **Redis**, dan **Swagger**.
 
 Transpara (*Transparent Group Financial Management System*) adalah sistem pengelolaan keuangan kelompok berbasis digital untuk meningkatkan transparansi, akuntabilitas, dan pengawasan atas seluruh aktivitas keuangan kelompok atau organisasi. Bendahara mengelola kas, sedangkan setiap anggota dapat memantau kondisi keuangan secara langsung.
 
@@ -11,7 +12,7 @@ Transpara (*Transparent Group Financial Management System*) adalah sistem pengel
 | Anggota | Peran | Modul |
 |---------|-------|-------|
 | Naisya Gina Azzahra (434241068) | Git Master | Modul Autentikasi & Keamanan (registrasi, verifikasi OTP, login, JWT) |
-| Bunga Lala Sal Sabila (434241066) | Developer | Modul Transaksi Keuangan dan Background Email Notification |
+| Bunga Lala Sal Sabila (434241066) | Developer | Modul Transaksi Keuangan, Background Email Notification, dan In-App Notification |
 | Naily Nugraheni (434241086) | Developer | Modul Anggaran dan Voting |
 
 ---
@@ -21,7 +22,7 @@ Transpara (*Transparent Group Financial Management System*) adalah sistem pengel
 | Role | Hak akses utama |
 |------|-----------------|
 | Bendahara (Admin) | Mengelola data anggota, iuran, transaksi, anggaran, pengajuan pengeluaran, reimbursement, dan laporan |
-| Anggota (User) | Melihat saldo dan riwayat transaksi, memantau iuran, mengunggah bukti pembayaran, mengajukan reimbursement, memberi persetujuan pengeluaran |
+| Anggota (User) | Melihat saldo dan riwayat transaksi, memantau iuran, mengunggah bukti pembayaran, mengajukan reimbursement, dan memberi persetujuan pengeluaran |
 
 ---
 
@@ -37,6 +38,7 @@ Transpara (*Transparent Group Financial Management System*) adalah sistem pengel
 | 6 | Reimbursement | Bendahara, Anggota | Rencana |
 | 7 | Laporan dan audit trail | Bendahara, Anggota | Rencana |
 | 8 | Background Email Notification | Sistem | Implementasi |
+| 9 | In-App Notification | Semua pengguna terautentikasi | Endpoint tersedia |
 
 ---
 
@@ -53,6 +55,8 @@ Transpara (*Transparent Group Financial Management System*) adalah sistem pengel
 | expense_votes | suara setuju atau tolak per pengajuan | Ada (migrasi 006) |
 | categories | id, name, type, created_at, updated_at | Ada (migrasi 008) |
 | transactions | id, category_id, created_by, expense_request_id, type, amount, description, transaction_date, created_at, updated_at | Ada (migrasi 009) |
+| refresh_tokens | token refresh pengguna | Ada (migrasi 013) |
+| notifications | id, user_id, title, message, notification_type, related_id, is_read, created_at | Ada (migrasi 015) |
 
 **Catatan:** Sistem ini melayani satu kelompok, sehingga tidak ada kolom `group_id`. Batasan `CHECK` pada migrasi 004, 005, dan 009 hanya dijalankan oleh MariaDB 10.2.1+ atau MySQL 8.0.16+.
 
@@ -64,25 +68,36 @@ Transpara (*Transparent Group Financial Management System*) adalah sistem pengel
 transpara-backend/
 ├── main.go
 ├── app/
-│   ├── model/          # Entitas, kontrak repository, DTO, dan error domain
-│   ├── repository/     # Akses database
-│   └── service/        # Logika bisnis
-├── config/             # Pembacaan konfigurasi .env
+│   ├── model/
+│   │   └── notification.go
+│   ├── repository/
+│   │   └── notification_repository.go
+│   └── service/
+│       └── notification_service.go
+├── config/
 ├── database/
-│   ├── mysql.go        # Koneksi database
-│   └── migrations/     # Migrasi database 001 sampai 009
+│   ├── mysql.go
+│   └── migrations/
+│       ├── 001 - ...
+│       ├── ...
+│       ├── 013 - ...
+│       └── 015_create_notifications_table.sql
 ├── helper/
 │   ├── jwt.go
 │   ├── email/
-│   │   └── smtp.go     # Pengiriman email melalui Gmail SMTP
+│   │   └── smtp.go
 │   └── notification/
-│       ├── task.go     # Pembuatan dan enqueue email task
-│       └── worker.go   # Pemrosesan email task menggunakan Asynq
+│       ├── task.go
+│       └── worker.go
 ├── middleware/
 │   ├── jwt_middleware.go
 │   └── role_middleware.go
-├── route/              # Endpoint HTTP dan pemetaan error
-├── docs/               # Dokumentasi Swagger
+├── route/
+│   └── notification_route.go
+├── docs/
+│   ├── docs.go
+│   ├── swagger.json
+│   └── swagger.yaml
 ├── .env.example
 ├── go.mod
 ├── go.sum
@@ -94,8 +109,6 @@ transpara-backend/
 ## Cara Menjalankan
 
 ### 1. Clone Repository
-
-Clone repository, lalu masuk ke folder proyek:
 
 ```bash
 git clone <repository-url>
@@ -139,24 +152,25 @@ REDIS_DB=0
 - App Password terdiri dari 16 karakter dan ditulis tanpa spasi.
 
 **Catatan Redis:**
-- Redis digunakan sebagai message broker untuk antrean notifikasi.
+- Redis digunakan sebagai message broker untuk antrean background email.
 - Pastikan Redis berjalan sebelum menjalankan backend.
 - Jangan commit file `.env` yang berisi credential asli ke GitHub.
 
 ### 3. Persiapan Database
 
-Buat database dengan nama `transpara`, kemudian jalankan migrasi `001` sampai `009` secara berurutan dari folder `database/migrations/`.
+Buat database dengan nama `transpara`, kemudian jalankan seluruh file migrasi yang diperlukan secara berurutan dari folder `database/migrations/`.
 
-Di MySQL Workbench:
-1. Pilih File > Open SQL Script.
-2. Buka file migrasi.
-3. Jalankan migrasi satu per satu sesuai urutan.
+Untuk migrasi notifikasi:
 
-Di MySQL CLI, perintah `SOURCE` dapat digunakan.
+```sql
+USE transpara;
+
+SOURCE database/migrations/015_create_notifications_table.sql;
+```
+
+Migrasi tersebut membuat tabel `notifications` dengan foreign key ke `users(id)`.
 
 ### 4. Menjalankan Redis
-
-Transpara menggunakan Redis untuk menyimpan antrean background email notification.
 
 Jika menggunakan Docker, jalankan:
 
@@ -176,7 +190,7 @@ Tes koneksi Redis:
 docker exec -it transpara-redis redis-cli ping
 ```
 
-Jika berhasil, Redis akan memberikan respons:
+Jika berhasil, Redis memberikan respons:
 
 ```text
 PONG
@@ -190,7 +204,7 @@ Jalankan perintah:
 go run main.go
 ```
 
-Jika berhasil, backend akan berjalan pada:
+Jika berhasil, backend berjalan pada:
 
 ```text
 http://localhost:8080
@@ -210,12 +224,13 @@ Transpara menyediakan dokumentasi REST API menggunakan Swagger untuk mempermudah
 http://localhost:8080/swagger/index.html
 ```
 
-Dokumentasi mencakup beberapa modul utama:
+Dokumentasi mencakup modul:
 - Autentikasi dan keamanan.
 - Manajemen anggaran.
 - Pengajuan dana dan voting.
 - Manajemen kategori.
 - Transaksi keuangan.
+- In-App Notification.
 
 ### Cara Menggunakan Swagger
 
@@ -233,15 +248,11 @@ Bearer <token>
 7. Isi parameter atau request body sesuai kebutuhan.
 8. Klik **Execute** untuk menjalankan request.
 
-Swagger merupakan dokumentasi dan antarmuka pengujian endpoint API. Pengiriman notifikasi dilakukan secara internal oleh service dan background worker, bukan melalui endpoint notifikasi khusus.
-
 ---
 
 ## Modul Autentikasi dan Keamanan
 
 Modul autentikasi bertanggung jawab atas registrasi pengguna, verifikasi OTP, login, dan pengelolaan akses menggunakan JWT.
-
-### Endpoint
 
 ### Endpoint
 
@@ -251,9 +262,12 @@ Modul autentikasi bertanggung jawab atas registrasi pengguna, verifikasi OTP, lo
 | POST | `/api/v1/auth/verify-otp` | Publik | Verifikasi akun dengan kode OTP |
 | POST | `/api/v1/auth/resend-otp` | Publik | Kirim ulang kode OTP |
 | POST | `/api/v1/auth/login` | Publik | Login dan mendapatkan token JWT |
+| POST | `/api/v1/auth/forgot-password` | Publik | Meminta OTP untuk reset password |
+| POST | `/api/v1/auth/reset-password` | Publik | Mengatur password baru |
 | POST | `/api/v1/auth/logout` | Login | Logout dan invalidasi token |
+| POST | `/api/v1/auth/refresh` | Sesuai implementasi | Memperbarui access token |
 | GET | `/api/v1/auth/me` | Login | Data pengguna berdasarkan token |
-| GET | `/api/v1/auth/profile` | Login | Melihat profil lengkap pengguna dari database |
+| GET | `/api/v1/auth/profile` | Login | Melihat profil pengguna |
 | PUT | `/api/v1/auth/profile` | Login | Memperbarui nama dan nomor telepon |
 | PUT | `/api/v1/auth/change-password` | Login | Mengubah password dengan verifikasi password lama |
 
@@ -265,14 +279,16 @@ Authorization: Bearer <token>
 
 ### Fitur Keamanan
 
-- **OTP**: 6 digit, dibuat dengan `crypto/rand`, disimpan sebagai bcrypt hash, berlaku 5 menit, hangus setelah 5 kali salah
-- **Rate limiting login**: akun diblokir 15 menit setelah 5 kali gagal login berturut-turut
-- **Token blacklist**: token yang sudah logout disimpan di database sehingga tidak bisa dipakai lagi meskipun belum kadaluarsa
-- **Notifikasi email**: email sambutan dikirim setelah verifikasi berhasil, notifikasi login dikirim setiap kali user login
+- **OTP:** 6 digit, dibuat dengan `crypto/rand`, disimpan sebagai bcrypt hash, berlaku 5 menit, dan hangus setelah 5 kali salah.
+- **Rate limiting login:** akun diblokir 15 menit setelah 5 kali gagal login berturut-turut.
+- **Token blacklist:** token yang sudah logout disimpan di database sehingga tidak bisa dipakai lagi meskipun belum kedaluwarsa.
+- **Refresh token:** mengelola pembaruan access token.
+- **Notifikasi email:** email sambutan dikirim setelah verifikasi berhasil dan notifikasi login dikirim ketika pengguna login, sesuai implementasi service.
 
 ### Contoh Request
 
-Register (`POST /api/v1/auth/register`):
+**Register (`POST /api/v1/auth/register`):**
+
 ```json
 {
   "name": "Naisya",
@@ -281,7 +297,8 @@ Register (`POST /api/v1/auth/register`):
 }
 ```
 
-Login (`POST /api/v1/auth/login`):
+**Login (`POST /api/v1/auth/login`):**
+
 ```json
 {
   "email": "naisya@gmail.com",
@@ -289,7 +306,8 @@ Login (`POST /api/v1/auth/login`):
 }
 ```
 
-Update profil (`PUT /api/v1/auth/profile`):
+**Update profil (`PUT /api/v1/auth/profile`):**
+
 ```json
 {
   "name": "Naisya Gina",
@@ -297,7 +315,8 @@ Update profil (`PUT /api/v1/auth/profile`):
 }
 ```
 
-Ganti password (`PUT /api/v1/auth/change-password`):
+**Ganti password (`PUT /api/v1/auth/change-password`):**
+
 ```json
 {
   "old_password": "password123",
@@ -309,11 +328,11 @@ Ganti password (`PUT /api/v1/auth/change-password`):
 
 | Kode | Arti |
 |------|------|
-| 201 | Registrasi berhasil |
 | 200 | Request berhasil |
+| 201 | Registrasi berhasil |
 | 400 | Input tidak valid atau OTP salah |
 | 401 | Token tidak ada atau tidak valid |
-| 429 | Terlalu banyak percobaan login gagal, akun diblokir sementara |
+| 429 | Terlalu banyak percobaan login gagal |
 
 ---
 
@@ -324,8 +343,6 @@ Bendahara membuat pos anggaran, anggota mengajukan penggunaan dana, lalu seluruh
 ### Persiapan Database
 
 Migrasi modul ini ada di `database/migrations/004` sampai `database/migrations/007`.
-
-Jika ingin menjalankannya terpisah dengan MySQL CLI:
 
 ```sql
 USE transpara;
@@ -338,7 +355,7 @@ SOURCE database/migrations/007_add_role_to_users.sql;
 
 `SOURCE` hanya dikenali MySQL CLI. Di MySQL Workbench, buka dan jalankan setiap berkas melalui File > Open SQL Script.
 
-Setiap user baru otomatis memiliki role `anggota`. Role `bendahara` hanya dapat disetel langsung melalui database:
+Setiap user baru otomatis memiliki role `anggota`. Role `bendahara` dapat disetel melalui database:
 
 ```sql
 UPDATE users
@@ -474,7 +491,7 @@ Pengeluaran wajib terhubung ke pengajuan dana berstatus `approved` dari modul an
 
 ### Persiapan Database
 
-Migrasi modul ini ada di `database/migrations/008` dan `database/migrations/009`. Migrasi harus dijalankan setelah migrasi 004 sampai 007 karena tabel `transactions` memiliki foreign key ke `expense_requests`.
+Migrasi modul ini ada di `database/migrations/008` dan `database/migrations/009`.
 
 ```sql
 USE transpara;
@@ -510,7 +527,7 @@ Filter `GET /api/v1/categories`:
 ?type=expense
 ```
 
-Filter `GET /api/v1/transactions` (semuanya opsional dan dapat digabung):
+Filter `GET /api/v1/transactions`:
 
 | Parameter | Nilai | Keterangan |
 |-----------|-------|------------|
@@ -548,8 +565,6 @@ Filter `GET /api/v1/transactions` (semuanya opsional dan dapat digabung):
 
 **Mencatat pengeluaran dari pengajuan yang disetujui**
 
-Nominal tidak perlu diisi karena diambil dari pengajuan dana.
-
 ```json
 {
   "type": "expense",
@@ -559,6 +574,8 @@ Nominal tidak perlu diisi karena diambil dari pengajuan dana.
   "transaction_date": "2026-11-15"
 }
 ```
+
+Nominal pengeluaran diambil dari pengajuan, bukan dari input request.
 
 **Contoh data ringkasan saldo**
 
@@ -612,6 +629,7 @@ docs/postman/transpara-transaksi.postman_collection.json
 Siapkan tepat empat akun terverifikasi (satu bendahara dan tiga anggota).
 
 Urutan skenario:
+
 1. Membuat kategori.
 2. Mencatat pemasukan.
 3. Membuat pos anggaran.
@@ -622,24 +640,32 @@ Urutan skenario:
 
 ---
 
-## Background Email Notification
+## Modul Notifikasi
 
-Transpara menggunakan sistem **Background Email Notification** untuk mengirimkan informasi aktivitas keuangan kepada anggota melalui email.
+Transpara menyediakan dua jenis notifikasi, yaitu **Background Email Notification** dan **In-App Notification**. Keduanya memiliki fungsi berbeda tetapi dapat digunakan untuk menyampaikan informasi aktivitas keuangan kepada anggota.
 
-Sistem ini menggunakan Asynq dan Redis agar proses pengiriman email berjalan secara asynchronous dan tidak menghambat proses utama API.
+### 1. Background Email Notification
 
-### Teknologi yang Digunakan
+Sistem menggunakan Asynq dan Redis untuk mengirimkan informasi aktivitas keuangan melalui email secara asynchronous sehingga proses pengiriman tidak menghambat proses utama API.
+
+#### Teknologi yang Digunakan
 
 | Teknologi | Fungsi |
 |-----------|--------|
 | Asynq | Mengelola task dan antrean pekerjaan secara asynchronous |
-| Redis | Menyimpan antrean task notifikasi |
+| Redis | Menyimpan antrean task email |
 | Gmail SMTP | Mengirim email kepada anggota |
 | Background Worker | Mengambil task dari antrean dan memproses pengiriman email |
 
-### Arsitektur Notifikasi
+#### Jenis Notifikasi Email
 
-Alur proses pengiriman notifikasi:
+| No | Aktivitas | Penerima | Keterangan |
+|----|-----------|-----------|------------|
+| 1 | Pengajuan dana baru | Anggota terverifikasi | Informasi pengajuan dana yang menunggu voting |
+| 2 | Hasil voting | Anggota terverifikasi | Informasi pengajuan yang disetujui atau ditolak |
+| 3 | Transaksi baru | Anggota terverifikasi | Informasi transaksi keuangan baru |
+
+#### Alur Pengiriman Email
 
 1. User melakukan aktivitas melalui API.
 2. Service menjalankan logika bisnis dan menyimpan data ke database.
@@ -649,15 +675,7 @@ Alur proses pengiriman notifikasi:
 6. Worker memanggil layanan SMTP untuk mengirim email.
 7. Jika pengiriman gagal, Asynq dapat melakukan percobaan ulang sesuai konfigurasi retry.
 
-### Jenis Notifikasi
-
-| No | Aktivitas | Penerima | Keterangan |
-|----|-----------|-----------|------------|
-| 1 | Pengajuan dana baru | Anggota terverifikasi | Informasi pengajuan dana yang menunggu voting |
-| 2 | Hasil voting | Anggota terverifikasi | Informasi pengajuan yang disetujui atau ditolak |
-| 3 | Transaksi baru | Anggota terverifikasi | Informasi transaksi keuangan baru |
-
-### Komponen Implementasi
+#### Komponen Implementasi
 
 | Komponen | Lokasi | Fungsi |
 |----------|--------|--------|
@@ -667,33 +685,104 @@ Alur proses pengiriman notifikasi:
 | Expense Service | `app/service/expense_service.go` | Memicu notifikasi pengajuan dana dan hasil voting |
 | Transaction Service | `app/service/transaction_service.go` | Memicu notifikasi transaksi baru |
 
-### Mekanisme Pengiriman
+#### Mekanisme Pengiriman
 
-- Notifikasi hanya ditujukan kepada anggota dengan email terverifikasi.
+- Notifikasi email ditujukan kepada anggota dengan email terverifikasi.
 - Task email dimasukkan ke antrean menggunakan `notification.EnqueueEmail()`.
-- Worker memproses task dengan memanggil `SendNotification()`.
+- Worker memproses task dengan memanggil layanan pengiriman email.
 - Asynq menggunakan konfigurasi maksimal lima kali percobaan ulang (`MaxRetry(5)`).
 - Jika Redis atau SMTP mengalami masalah, error dicatat melalui log.
-- Notifikasi tidak memiliki endpoint HTTP khusus karena task dibuat secara internal oleh service.
+- Pengiriman email dilakukan secara internal oleh service, bukan melalui endpoint khusus untuk mengirim email.
 
-### Menjalankan Background Worker
+#### Menjalankan Background Worker
 
-Background worker dijalankan otomatis ketika backend dijalankan melalui:
+Background worker dijalankan otomatis ketika backend dijalankan:
 
 ```bash
 go run main.go
 ```
 
-Contoh log ketika worker aktif:
+Contoh log:
 
 ```text
 [WORKER] Memulai email notification worker...
-asynq: ... Starting processing
 ```
 
-Jika backend berjalan dengan benar, worker akan mengambil task notifikasi dari antrean Redis dan memprosesnya.
+Redis dan konfigurasi SMTP harus tersedia agar pengiriman email dapat berjalan.
 
-**Catatan:** Redis dan konfigurasi SMTP harus tersedia agar pengiriman notifikasi dapat berjalan. Keberhasilan worker aktif belum otomatis membuktikan email berhasil diterima; pengujian pengiriman email tetap perlu dilakukan.
+### 2. In-App Notification
+
+In-App Notification merupakan fitur notifikasi yang disimpan langsung ke database sehingga pengguna dapat melihat daftar pemberitahuan melalui endpoint API tanpa harus membuka email.
+
+Notifikasi memiliki informasi judul, pesan, jenis notifikasi, ID data terkait, status dibaca, dan waktu pembuatan.
+
+#### Teknologi yang Digunakan
+
+| Teknologi | Fungsi |
+|-----------|--------|
+| Go | Mengimplementasikan logika notifikasi |
+| Fiber v2 | Menyediakan REST API |
+| MySQL/MariaDB | Menyimpan data notifikasi |
+| JWT | Membatasi akses notifikasi berdasarkan pengguna yang login |
+| Swagger | Dokumentasi dan pengujian endpoint |
+
+#### Struktur Data Notifikasi
+
+| Kolom | Tipe | Keterangan |
+|-------|------|------------|
+| id | BIGINT UNSIGNED | ID notifikasi |
+| user_id | BIGINT UNSIGNED | ID pengguna penerima |
+| title | VARCHAR(255) | Judul notifikasi |
+| message | TEXT | Isi notifikasi |
+| notification_type | VARCHAR(50) | Jenis notifikasi |
+| related_id | BIGINT UNSIGNED | ID data terkait, jika ada |
+| is_read | BOOLEAN | Status sudah dibaca atau belum |
+| created_at | TIMESTAMP | Waktu notifikasi dibuat |
+
+#### Endpoint In-App Notification
+
+Semua endpoint memerlukan autentikasi JWT.
+
+| Method | Endpoint | Deskripsi |
+|--------|----------|-----------|
+| GET | `/api/v1/notifications` | Mengambil seluruh notifikasi milik pengguna yang sedang login |
+| GET | `/api/v1/notifications/unread-count` | Menghitung jumlah notifikasi yang belum dibaca |
+| PATCH | `/api/v1/notifications/:id/read` | Menandai satu notifikasi sebagai sudah dibaca |
+| PATCH | `/api/v1/notifications/read-all` | Menandai seluruh notifikasi pengguna sebagai sudah dibaca |
+
+#### Komponen Implementasi
+
+| Komponen | Lokasi | Fungsi |
+|----------|--------|--------|
+| Notification Model | `app/model/notification.go` | Mendefinisikan struktur data dan kontrak repository |
+| Notification Repository | `app/repository/notification_repository.go` | Menangani operasi database notifikasi |
+| Notification Service | `app/service/notification_service.go` | Menangani validasi dan logika bisnis notifikasi |
+| Notification Route | `route/notification_route.go` | Menyediakan endpoint notifikasi |
+| Notification Migration | `database/migrations/015_create_notifications_table.sql` | Membuat tabel notifikasi |
+
+#### Mekanisme In-App Notification
+
+1. Sistem menyediakan data notifikasi melalui service.
+2. Data notifikasi disimpan dalam tabel `notifications`.
+3. Pengguna melakukan request dengan JWT.
+4. Sistem mengambil notifikasi berdasarkan ID pengguna dari token.
+5. Pengguna dapat melihat daftar notifikasi dan jumlah yang belum dibaca.
+6. Pengguna dapat menandai satu atau seluruh notifikasi sebagai sudah dibaca.
+
+Setiap pengguna hanya dapat mengakses dan mengubah notifikasi miliknya sendiri.
+
+#### Pengujian melalui Swagger
+
+1. Jalankan backend dengan `go run main.go`.
+2. Buka `http://localhost:8080/swagger/index.html`.
+3. Login menggunakan akun yang sudah terverifikasi.
+4. Klik **Authorize** dan masukkan JWT.
+5. Buka bagian **Notifications**.
+6. Uji endpoint daftar notifikasi.
+7. Uji endpoint jumlah notifikasi belum dibaca.
+8. Uji endpoint menandai notifikasi sebagai sudah dibaca.
+
+**Catatan:** Endpoint notifikasi sudah tersedia dan terhubung dengan database. Pembuatan notifikasi otomatis dari aktivitas pengajuan dana, hasil voting, dan transaksi perlu diintegrasikan pada service terkait agar notifikasi muncul berdasarkan aktivitas tersebut.
 
 ---
 
@@ -721,6 +810,7 @@ Setiap anggota bekerja pada branch masing-masing, misalnya:
 feat/transaksikeuangan-domain
 feat/swagger-documentation
 feat/background-notification
+feat/in-app-notification
 fitur-anggaran-voting
 ```
 
@@ -738,3 +828,9 @@ git commit -m "feat(domain): add Transaction entity"
 5. Git Master melakukan review dan merge Pull Request.
 6. Gunakan opsi **Create a merge commit** sesuai alur kerja tim.
 7. File `.env` asli tidak boleh di-commit.
+
+---
+
+## Kontributor
+
+Terima kasih kepada seluruh anggota tim yang telah berkontribusi dalam pengembangan Transpara.
